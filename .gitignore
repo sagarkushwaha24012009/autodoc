@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Release outputs
+dist/
+dist-electron/
+release/
+out/
+
+# Local databases & runtime data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+Projects/
+userData/
+local-ai/
+
+# Secrets & Environment
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+credentials*.enc.json
+client_secret*.json
+oauth_tokens*.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log

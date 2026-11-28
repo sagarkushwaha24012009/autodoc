@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#0B0D12"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="#11151D" stroke="#22D3EE" stroke-width="14"/>
+  <polygon points="204,158 358,256 204,354" fill="#22D3EE"/>
+  <text x="256" y="432" font-family="Segoe UI, Arial" font-size="62" font-weight="900" fill="#F8FAFC" text-anchor="middle">AUTODOC</text>
+</svg>

@@ -1,0 +1,54 @@
+{
+  "name": "autodoc-studio",
+  "version": "1.0.0",
+  "description": "AutoDoc Studio — Automated AI Documentary Production Studio for Windows",
+  "main": "dist-electron/main/index.cjs",
+  "author": "AutoDoc Studio",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build:electron": "tsup --config tsup.config.ts",
+    "build": "npm run build:renderer && npm run build:electron",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "npm run build && node scripts/launch-electron.mjs",
+    "package:win": "npm run build && electron-builder --win --x64"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "drizzle-orm": "^0.45.4",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "googleapis": "^190.0.0",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5",
+    "zod": "^4.3.6",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "tailwindcss": "^4.3.5",
+    "tsup": "^9.0.0",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "electron@45.5.0": true,
+    "ffmpeg-static@5.3.0": true,
+    "esbuild@0.28.2": true,
+    "protobufjs@7.6.6": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

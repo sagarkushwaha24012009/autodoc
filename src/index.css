@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-base: #0b0d12;
+    --bg-panel: #11151d;
+    --bg-elevated: #171c26;
+    --bg-hover: #1e2533;
+    --border-subtle: #232a38;
+    --border-strong: #323c4f;
+    --text-primary: #edf1f7;
+    --text-secondary: #98a3b8;
+    --text-muted: #647087;
+    --accent: #06b6d4;
+    --accent-hover: #22d3ee;
+  }
+
+  html.light {
+    --bg-base: #f3f5f8;
+    --bg-panel: #ffffff;
+    --bg-elevated: #f8fafc;
+    --bg-hover: #eef2f7;
+    --border-subtle: #dde3ec;
+    --border-strong: #c4cddb;
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #6b7280;
+    --accent: #0891b2;
+    --accent-hover: #0e7490;
+  }
+
+  body {
+    background-color: var(--bg-base);
+    color: var(--text-primary);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select,
+  pre,
+  code {
+    user-select: text;
+  }
+}
+
+.studio-surface {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.studio-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.studio-text-primary {
+  color: var(--text-primary);
+}
+
+.studio-text-secondary {
+  color: var(--text-secondary);
+}
+
+.studio-text-muted {
+  color: var(--text-muted);
+}
+
+.studio-border {
+  border-color: var(--border-subtle);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
