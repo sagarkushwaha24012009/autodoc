@@ -22,6 +22,7 @@ import {
 } from '../electron/main/publishing/types';
 import { UplikaProvider } from '../electron/main/publishing/uplikaProvider';
 import { PublishingService } from '../electron/main/publishing/publishingService';
+import { UplikaDailyScheduler } from '../electron/main/publishing/dailyScheduler';
 import { UplikaClient } from '../electron/main/publishing/uplikaClient';
 
 function createTinyTestMp4(outPath: string, width = 640, height = 360): void {
@@ -678,5 +679,206 @@ describe('Uplika → YouTube Publishing Integration Tests', () => {
     } finally {
       upgradedCtx.close();
     }
+  });
+
+  it('removes legacy YouTube OAuth provider and enforces idempotent Daily 10:00 AM Asia/Kolkata scheduling via Uplika', async () => {
+    // 1) Legacy YouTube OAuth provider must not exist in seeded providers or settings
+    expect(repo.listProviders().some((p) => (p.id as string) === 'youtube')).toBe(false);
+    expect('youtube' in (repo.getSettings() as unknown as Record<string, unknown>)).toBe(false);
+
+    uplika.saveApiKey('sk_live_daily_scheduler_1234567890');
+    const videoPath = path.join(tmpDir, 'daily_doc.mp4');
+    createTinyTestMp4(videoPath);
+
+    const baseSettings = repo.getSettings();
+    const project = repo.createProject({
+      name: 'Daily Scheduled Doc',
+      config: {
+        topic: 'How Roman Concrete Heals Itself',
+        additionalContext: '',
+        targetDurationMinutes: 6,
+        language: 'English',
+        targetAudience: 'General',
+        documentaryType: 'ceo_zoned',
+        narrationVoice: 'Enzo',
+        voiceStyle: baseSettings.voice.defaultStylePrompt,
+        voicePace: 1,
+        visualStyle: 'Modern 2D Cartoon Explainer',
+        styleLockPhrase: baseSettings.imageGeneration.styleLockPhrase,
+        styleLockVerified: false,
+        aspectRatio: '16:9',
+        imageBatchSize: 10,
+        minimumImageTarget: 200,
+        automaticModelFallback: true,
+        allowPaidFallback: false,
+        maxCostPerProjectUsd: 0,
+        costPolicy: 'free-tier-first',
+        outputQuality: 'Standard',
+        trendingMode: true,
+        autoApproveCharacters: true,
+        autoPrepareYoutube: true,
+      },
+    });
+    repo.saveArtifact(project.id, 'render_result', {
+      projectId: project.id,
+      outputPath: videoPath,
+      fileName: 'daily_doc.mp4',
+      sizeBytes: fs.statSync(videoPath).size,
+      durationSec: 1,
+      width: 640,
+      height: 360,
+      fps: 24,
+      videoCodec: 'h264',
+      audioCodec: 'aac',
+      preset: 'Standard',
+      verified: true,
+      renderedAt: new Date().toISOString(),
+    });
+    repo.saveArtifact(project.id, 'youtube_metadata', {
+      title: 'How Roman Concrete Heals Itself',
+      alternateTitles: [],
+      description: 'An editorial documentary on Roman volcanic mortar.',
+      tags: ['roman concrete', 'engineering', 'history'],
+      chapters: [],
+      categoryId: '27',
+      defaultLanguage: 'en',
+      madeForKids: false,
+      containsSyntheticMedia: true,
+      generatedAt: new Date().toISOString(),
+    });
+
+    const scheduler = new UplikaDailyScheduler(repo, service, uplika);
+    const queued = await scheduler.queueForDailySlot(project.id, {
+      preferredDate: '2026-12-01',
+    });
+
+    expect(queued.providerId).toBe('uplika');
+    expect(queued.scheduledAt).toBe('2026-12-01T04:30:00.000Z'); // 10:00 AM Asia/Kolkata (UTC+05:30)
+    expect(queued.idempotencyKey).toBe(`uplika-daily:2026-12-01:${project.id}`);
+
+    // Pending / ready approval flow
+    const pendingApproval = service.approveJob(queued.id, false);
+    expect(pendingApproval.status).toBe('awaiting_confirmation');
+    expect(pendingApproval.publicApproved).toBe(false);
+    const readyApproved = service.approveJob(queued.id, true);
+    expect(readyApproved.status).toBe('ready');
+    expect(readyApproved.publicApproved).toBe(true);
+
+    // Mock http.request signed-URL stream + Uplika API endpoints
+    vi.spyOn(http, 'request').mockImplementation((...args: unknown[]) => {
+      const responseCb = (typeof args[1] === 'function' ? args[1] : args[2]) as
+        | ((res: http.IncomingMessage) => void)
+        | undefined;
+      const reqStream = new Writable({
+        write(_chunk, _enc, cb) {
+          cb();
+        },
+        final(cb) {
+          cb();
+          const resStream = new EventEmitter() as http.IncomingMessage;
+          resStream.statusCode = 200;
+          responseCb?.(resStream);
+          process.nextTick(() => {
+            resStream.emit('data', Buffer.from('OK'));
+            resStream.emit('end');
+          });
+        },
+      });
+      return reqStream as unknown as http.ClientRequest;
+    });
+
+    let postCreateCalls = 0;
+    globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/accounts')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: 'acc_yt_1', platform: 'youtube', handle: 'autodoc', displayName: 'AutoDoc YT', status: 'active', health: 'ok' },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/media/presign')) {
+        return new Response(
+          JSON.stringify({
+            id: 'med_vid_1',
+            uploadUrl: 'http://presigned.uplika.local/upload/med_vid_1',
+            contentType: 'video/mp4',
+            expiresIn: 900,
+            mediaExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/media/med_vid_1/complete')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.endsWith('/posts') && init?.method === 'POST') {
+        postCreateCalls += 1;
+        return new Response(
+          JSON.stringify({
+            id: 'post_daily_1',
+            status: 'published',
+            permalink: 'https://youtu.be/ytDaily1',
+            targets: [
+              {
+                accountId: 'acc_yt_1',
+                platform: 'youtube',
+                status: 'published',
+                externalId: 'ytDaily1',
+                url: 'https://youtu.be/ytDaily1',
+              },
+            ],
+          }),
+          { status: 202 }
+        );
+      }
+      if (url.endsWith('/posts/post_daily_1')) {
+        return new Response(
+          JSON.stringify({
+            id: 'post_daily_1',
+            status: 'published',
+            targets: [
+              {
+                accountId: 'acc_yt_1',
+                platform: 'youtube',
+                status: 'published',
+                externalId: 'ytDaily1',
+                url: 'https://youtu.be/ytDaily1',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    repo.updateSettings({
+      publishing: {
+        ...repo.getSettings().publishing,
+        uplikaWorkspaceId: 'ws_daily_1',
+      },
+    });
+    await uplika.testConnection();
+
+    // 2) Before 10:00 AM IST (09:50 IST = 04:20 UTC) -> must NOT dispatch
+    const earlyTick = await scheduler.tick(new Date('2026-12-01T04:20:00.000Z'));
+    expect(earlyTick.triggeredCount).toBe(0);
+    expect(postCreateCalls).toBe(0);
+
+    // 3) At/after 10:00 AM IST (10:02 IST = 04:32 UTC) -> dispatches ONCE via Uplika
+    const dueTick = await scheduler.tick(new Date('2026-12-01T04:32:00.000Z'));
+    expect(dueTick.triggeredCount).toBe(1);
+    expect(postCreateCalls).toBe(1);
+    expect(dueTick.status.lastDispatchedDate).toBe('2026-12-01');
+    expect(dueTick.status.recentRuns[0]?.statusCode).toBe(200);
+
+    // 4) Subsequent retry tick same day (10:15 IST = 04:45 UTC) -> strictly idempotent (zero duplicate upload)
+    const retryTick = await scheduler.tick(new Date('2026-12-01T04:45:00.000Z'));
+    expect(retryTick.triggeredCount).toBe(0);
+    expect(postCreateCalls).toBe(1);
   });
 });

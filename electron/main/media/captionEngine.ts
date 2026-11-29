@@ -134,13 +134,13 @@ export function generateAssContent(
   const alignment = settings.position === 'top' ? 8 : 2;
   const marginV =
     settings.position === 'lower-third'
-      ? Math.round(videoHeight * 0.14)
-      : Math.round(videoHeight * 0.065);
+      ? Math.round(videoHeight * 0.145)
+      : Math.round(videoHeight * 0.11);
 
   const primary = hexToAssBgr(settings.color);
   const secondary = hexToAssBgr(settings.highlightColor);
   const outline = hexToAssBgr(settings.outlineColor);
-  const shadow = hexToAssBgr(settings.shadowColor, '70');
+  const shadow = hexToAssBgr(settings.shadowColor, '88');
 
   const header = `[Script Info]
 ScriptType: v4.00+
@@ -151,7 +151,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,${settings.font || 'Segoe UI'},${Math.round(settings.fontSize || 52)},${primary},${secondary},${outline},${shadow},1,0,0,0,100,100,0,0,1,4,2,${alignment},70,70,${marginV},1
+Style: Default,${settings.font || 'Segoe UI'},${Math.round(settings.fontSize || 56)},${primary},${secondary},${outline},${shadow},1,0,0,0,100,100,0.4,0,1,5,3,${alignment},84,84,${marginV},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -183,7 +183,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         body = cue.words
           .map((w) =>
             w.isKeyword
-              ? `{\\c${secondary}\\b1}${w.word}{\\c${primary}\\b1}`
+              ? `{\\c${secondary}\\b1\\fscx108\\fscy108}${w.word}{\\c${primary}\\b1\\fscx100\\fscy100}`
               : w.word
           )
           .join(' ');

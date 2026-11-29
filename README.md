@@ -15,12 +15,13 @@
 
 ## Key Features
 
-### 1. Hybrid Local + Cloud AI Engine
-Run 100% offline, cloud-only, or in intelligent hybrid automatic mode without mandatory external API lock-in:
+### 1. Tiered Cloud-Free First → Local Fallback AI Engine
+Run reliably across free cloud tiers, offline local hardware, or automatic tiered routing without mandatory paid API lock-in:
 - **Execution Modes**:
+  - **Automatic Mode (Cloud-Free First → Local Fallback)**: Prioritizes **Tier 1 free cloud routes** (Google AI Studio / Gemini free tier, OpenRouter `:free` / `openrouter/free`, NVIDIA NIM) whenever configured and healthy, and automatically falls back to **Tier 2 local open-source runtimes** (Ollama, `llama.cpp`, `whisper.cpp` / `faster-whisper`, Piper TTS, `stable-diffusion.cpp` / Procedural SVG) on `429` rate limits, quota exhaustion, `404` deprecations, or offline runs.
   - **Local Mode (Offline)**: Routes strictly to local open-source CPU/RAM runtimes with zero outbound API calls.
-  - **Automatic Hybrid Mode**: Prefers installed local models for scriptwriting, TTS, and transcription while optionally using fast cloud image generation when configured.
-  - **Cloud Mode**: Routes across configured cloud APIs with automatic free-tier fallback.
+  - **Cloud Mode**: Routes exclusively across configured cloud API endpoints with cross-provider rotation.
+- **Persistent Response Caching (`ai_cache`)**: Caches deterministic text/research/script/storyboard intermediate responses in SQLite so retries or resumed runs reuse cached steps (`latencyMs: 0`) without burning extra free quota.
 - **Supported Local Open-Source Runtimes & Built-in Engines**:
   - **Ollama** (`phi4-mini:3.8b`, `llama3.2:3b`, `qwen2.5:1.5b`, `qwen2.5:3b`) & **Portable `llama.cpp` (`llama-server.exe`)**
   - **Whisper.cpp (`whisper-cli.exe`)** / Python **`faster-whisper`** for local speech-to-text with word & sentence timestamps (`ggml-base.en`, `ggml-small.en-q5_1`, `ggml-tiny.en`)
@@ -46,15 +47,16 @@ Run 100% offline, cloud-only, or in intelligent hybrid automatic mode without ma
 
 | Stages | Pipeline Flow |
 | :--- | :--- |
-| **01 – 04** | Topic Research (Web-grounded or Offline synthesis) -> Research Verification -> Documentary Script Generation -> Script Quality Review |
+| **01 – 04** | Topic Research (Web-grounded or Offline synthesis) -> Research Verification -> High-Retention Storytelling Script (`@CEOzoned`, `@goldenhistory-n9h`, `@Inkexplainer96`, `@StickyInk96`, `@quark5050` profiles) -> Script Quality Review |
 | **05 – 08** | Voiceover Generation (Gemini TTS / Piper Local) -> Voiceover Quality Check -> Word & Sentence Transcription -> Timestamp & Scene Analysis |
-| **09 – 16** | Character Identification & Reference Sheets (`#Name` -> `@Name`) -> Storyboard & Scene Prompts -> Batch Image Generation -> Special Animated Clips (optional) -> Asset Verification |
-| **17 – 22** | Multi-Track Timeline Construction -> Emotion-Aware Automated Video Editing -> ASS/SRT Caption Sync -> Music & Sound Design -> 1280x720 Thumbnail Composition -> YouTube Metadata & Chapters |
+| **09 – 16** | Character Identification & Reference Sheets (`#Name` -> `@Name`) -> Storyboard & Structured Scene Blocks (`scene_id`, `visual_prompt`, `camera_motion`, `on_screen_text`, `duration_hint`) -> Batch Image Generation -> Special Animated Clips (optional) -> Asset Verification |
+| **17 – 22** | Multi-Track Timeline Construction (`2.8s–4.5s` rhythmic cuts) -> Emotion-Aware Automated Video Editing -> Mobile-Safe ASS/SRT Caption Sync (`Keyword Emphasis`) -> Music & Sound Design (`-10 dB` ducking) -> 1280x720 Thumbnail Composition (Embedded CTR Prompt) -> YouTube Metadata & Chapters |
 | **23 – 26** | Final Quality Control -> FFmpeg H.264/AAC Video Rendering -> FFprobe Final Verification -> Project Packaging |
-| **27 – 30** | YouTube Upload Preparation -> Explicit User Publishing Approval -> YouTube Upload & Scheduling -> Upload Verification |
+| **27 – 30** | Uplika Queue Preparation (Daily `10:00 AM` slot) -> Explicit User Publishing Approval -> Uplika 3-Step Upload & Scheduling -> Upload Verification |
 
-### 4. YouTube Publishing (Uplika + Direct Data API v3)
-- Supports direct YouTube Data API v3 OAuth loopback uploads and **Uplika** publishing workflows (3-step signed media upload, channel selection, privacy controls, scheduling, and explicit public approval gating).
+### 4. Uplika-Only Publishing & Idempotent Daily 10:00 AM Scheduler
+- **Zero Legacy YouTube OAuth**: Direct YouTube OAuth client secrets, token refresh flows, and desktop loopback listeners have been completely removed. **Uplika** is the sole publishing integration.
+- **Daily `10:00 AM` Automation (`0 10 * * *`)**: Automatically schedules queued/approved renders for the next daily window in the configured timezone (`Asia/Kolkata` default) with idempotency keys, per-date dispatch tracking to prevent duplicate uploads across retries/restarts, HTTP status logging, and explicit public approval gating.
 
 ### 5. Desktop Security & Persistence
 - Context-isolated Electron renderer (`sandbox: true`, `nodeIntegration: false`) with Zod-validated IPC handlers.
@@ -77,9 +79,8 @@ AutoDocStudio/
 │       ├── ipc/                    # Zod-validated IPC route registrations
 │       ├── media/                  # FFmpeg/FFprobe runner, captions, timeline, audio/thumbnail/render engines
 │       ├── pipeline/               # 30-stage orchestrator and atomic stage handlers
-│       ├── publishing/             # Uplika & publishing job service
-│       ├── security/               # DPAPI credentials, path traversal guards, secret redactor
-│       └── youtube/                # Direct YouTube Data API v3 OAuth & upload service
+│       ├── publishing/             # Uplika provider, publishing queue service & idempotent Daily 10 AM scheduler
+│       └── security/               # DPAPI credentials, path traversal guards, secret redactor
 ├── shared/                         # Isomorphic TypeScript contracts, defaults, catalog & IPC types
 ├── src/
 │   ├── components/                 # App shell and reusable UI primitives

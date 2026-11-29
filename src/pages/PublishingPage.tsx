@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   CheckCircle2,
   ExternalLink,
   FolderOpen,
+  Play,
   RefreshCw,
   ShieldAlert,
   Square,
@@ -51,12 +53,15 @@ export function PublishingPage() {
   const {
     currentBundle,
     uplikaStatus,
+    schedulerStatus,
     publishingJobs,
     refreshPublishing,
     refreshCurrentBundle,
     setActiveNav,
     setErrorBanner,
   } = useStudioStore();
+  const [tickingScheduler, setTickingScheduler] = useState(false);
+  const [queueingSlot, setQueueingSlot] = useState(false);
 
   const [filePath, setFilePath] = useState('');
   const [thumbnailPath, setThumbnailPath] = useState<string | null>(null);
@@ -247,6 +252,96 @@ export function PublishingPage() {
           </button>
         </AlertBox>
       )}
+
+      {/* Daily 10:00 AM Automated Uplika Scheduler */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <CalendarClock className="w-5 h-5 text-cyan-400 shrink-0" />
+            <div>
+              <div className="text-sm font-semibold studio-text-primary flex flex-wrap items-center gap-2">
+                Daily Uplika Upload Schedule
+                <Badge tone={schedulerStatus?.enabled ? 'success' : 'neutral'}>
+                  {schedulerStatus?.enabled
+                    ? `${schedulerStatus.cronExpression} · ${schedulerStatus.targetTime} (${schedulerStatus.timeZone})`
+                    : 'Scheduler Paused'}
+                </Badge>
+              </div>
+              <div className="text-xs studio-text-muted">
+                Next Slot:{' '}
+                <strong className="studio-text-primary">
+                  {schedulerStatus?.nextRunIso
+                    ? `${schedulerStatus.nextSlotDate} ${schedulerStatus.targetTime} (${new Date(schedulerStatus.nextRunIso).toLocaleString()})`
+                    : '10:00 Asia/Kolkata'}
+                </strong>
+                {schedulerStatus?.lastDispatchedDate ? ` · Last Dispatched: ${schedulerStatus.lastDispatchedDate}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {currentBundle?.renderResult?.outputPath && (
+              <Button
+                size="sm"
+                variant="primary"
+                loading={queueingSlot}
+                disabled={uplikaStatus?.status !== 'connected'}
+                onClick={async () => {
+                  setQueueingSlot(true);
+                  try {
+                    await window.autoDoc.publishing.queueForDailySlot(currentBundle.project.id);
+                    await refreshPublishing();
+                    await refreshCurrentBundle();
+                  } catch (err) {
+                    setErrorBanner(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setQueueingSlot(false);
+                  }
+                }}
+              >
+                <CalendarClock className="w-3.5 h-3.5" /> Queue Current Video for 10:00 AM
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={tickingScheduler}
+              onClick={async () => {
+                setTickingScheduler(true);
+                try {
+                  await window.autoDoc.publishing.runSchedulerTick();
+                  await refreshPublishing();
+                } catch (err) {
+                  setErrorBanner(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setTickingScheduler(false);
+                }
+              }}
+            >
+              <Play className="w-3.5 h-3.5" /> Run Scheduler Check
+            </Button>
+          </div>
+        </div>
+
+        {(schedulerStatus?.recentRuns?.length ?? 0) > 0 && (
+          <div className="space-y-1.5 pt-2 border-t studio-border">
+            <div className="text-[11px] font-medium studio-text-secondary">Recent Daily Scheduler Logs (Idempotent)</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+              {schedulerStatus!.recentRuns.slice(0, 4).map((run, idx) => (
+                <div key={`${run.dateKey}-${idx}`} className="text-[11px] p-2 rounded-lg studio-elevated flex items-center justify-between gap-2">
+                  <span className="truncate studio-text-secondary">
+                    <strong className="studio-text-primary">{run.dateKey}</strong> · {run.outcome} · {run.message}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-[10px] studio-text-muted">
+                    {run.statusCode != null ? `HTTP ${run.statusCode} · ` : ''}
+                    {new Date(run.triggeredAt).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* Review & Metadata Section */}
       {!currentBundle ? (
@@ -585,6 +680,22 @@ export function PublishingPage() {
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" /> Open on YouTube <ExternalLink className="w-3 h-3" />
                         </a>
+                      )}
+                      {(job.status === 'ready' || job.status === 'awaiting_confirmation') && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={async () => {
+                            try {
+                              await window.autoDoc.publishing.approveJob(job.id, true);
+                              await refreshPublishing();
+                            } catch (err) {
+                              setErrorBanner(err instanceof Error ? err.message : String(err));
+                            }
+                          }}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Approve Job
+                        </Button>
                       )}
                       {(job.status === 'processing' || job.status === 'publishing' || job.status === 'scheduled') && job.uplikaPostId && (
                         <Button

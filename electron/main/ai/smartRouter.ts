@@ -239,29 +239,27 @@ export function scoreModelForTask(opts: {
     score += 400;
   }
 
-  // Hybrid Automatic Mode placement tuned for 4-thread i5 CPU + 16 GB RAM:
-  // - Prefer fast free Cloud Nano Banana for multi-scene images when online/keyed, falling back to local SD / procedural SVG
-  // - Prefer installed Local Whisper/Piper/Ollama for text, TTS, transcription, and non-search tasks to eliminate cloud quotas
+  // Tiered Automatic Mode routing:
+  // Tier 1 — Cloud-Free First: prioritize reliable free cloud APIs/routes whenever keyed & healthy.
+  // Tier 2 — Local Fallback: seamlessly fall back to local open-source models (Ollama / Whisper / Piper / SD / SVG)
+  // when cloud quotas exhaust (429), endpoints fail, or the machine is offline.
   const isLocal = isLocalProviderId(model.providerId);
   if (executionMode === 'automatic') {
-    if (classification.category === 'image_generation') {
-      if (!isLocal && model.tier === 'free') {
-        score += 120;
-      } else if (model.id === 'procedural-cartoon-renderer') {
-        score += settings.localAi?.localImageFallbackMode === 'procedural_svg' ? 40 : -35;
-      } else if (isLocal) {
-        score += settings.localAi?.localImageFallbackMode === 'procedural_svg' ? 10 : 30;
+    if (!isLocal && model.tier === 'free') {
+      score += 220;
+      if (classification.needsSearch && model.supportsGoogleSearch) {
+        score += 35;
       }
-    } else if (classification.needsSearch) {
-      if (!isLocal && model.supportsGoogleSearch) {
-        score += 110;
-      } else if (isLocal) {
-        score += 40;
+    } else if (isLocal) {
+      if (classification.category === 'image_generation' && model.id === 'procedural-cartoon-renderer') {
+        score += settings.localAi?.localImageFallbackMode === 'procedural_svg' ? 95 : 55;
+      } else {
+        score += 80;
       }
+    } else if (classification.needsSearch && model.supportsGoogleSearch) {
+      score += 60;
     } else {
-      if (isLocal) {
-        score += 95;
-      }
+      score += 20;
     }
   } else if (executionMode === 'local') {
     if (classification.category === 'image_generation') {

@@ -10,6 +10,7 @@ import type {
   AppSettings,
   AssetRecord,
   CharacterReference,
+  DailyScheduleLogEntry,
   DashboardSummary,
   FallbackEventRecord,
   ImageBatchRecord,
@@ -80,11 +81,14 @@ export class StudioRepository {
     if (!row) {
       throw new Error('App settings missing from database.');
     }
-    const parsed = JSON.parse(row.valueJson) as Partial<AppSettings>;
+    const parsed = JSON.parse(row.valueJson) as Partial<AppSettings> & {
+      youtube?: { defaultPrivacy?: 'private' | 'unlisted' | 'public' };
+    };
     const defaults = createDefaultSettings(
       parsed.general?.projectsBaseDir ?? '',
       parsed.export?.outputDir ?? ''
     );
+    const mergedPrivacy = parsed.publishing?.defaultPrivacy ?? parsed.youtube?.defaultPrivacy ?? defaults.publishing.defaultPrivacy;
     return {
       ...defaults,
       ...parsed,
@@ -108,8 +112,12 @@ export class StudioRepository {
       captions: { ...defaults.captions, ...(parsed.captions ?? {}) },
       audio: { ...defaults.audio, ...(parsed.audio ?? {}) },
       export: { ...defaults.export, ...(parsed.export ?? {}) },
-      youtube: { ...defaults.youtube, ...(parsed.youtube ?? {}) },
-      publishing: { ...defaults.publishing, ...(parsed.publishing ?? {}) },
+      publishing: {
+        ...defaults.publishing,
+        ...(parsed.publishing ?? {}),
+        defaultProvider: 'uplika',
+        defaultPrivacy: mergedPrivacy,
+      },
       automation: { ...defaults.automation, ...(parsed.automation ?? {}) },
       notifications: { ...defaults.notifications, ...(parsed.notifications ?? {}) },
       appearance: { ...defaults.appearance, ...(parsed.appearance ?? {}) },
@@ -138,8 +146,11 @@ export class StudioRepository {
       captions: { ...current.captions, ...(patch.captions ?? {}) },
       audio: { ...current.audio, ...(patch.audio ?? {}) },
       export: { ...current.export, ...(patch.export ?? {}) },
-      youtube: { ...current.youtube, ...(patch.youtube ?? {}) },
-      publishing: { ...current.publishing, ...(patch.publishing ?? {}) },
+      publishing: {
+        ...current.publishing,
+        ...(patch.publishing ?? {}),
+        defaultProvider: 'uplika',
+      },
       automation: { ...current.automation, ...(patch.automation ?? {}) },
       notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
       appearance: { ...current.appearance, ...(patch.appearance ?? {}) },
@@ -1371,6 +1382,109 @@ export class StudioRepository {
           .orderBy(desc(schema.publishingJobs.updatedAt))
           .all();
     return rows.map((r) => this.mapPublishingJob(r));
+  }
+
+  public getSchedulerState(): {
+    dispatchedDates: string[];
+    recentRuns: DailyScheduleLogEntry[];
+  } {
+    const row = this.ctx.db
+      .select()
+      .from(schema.appSettingsTable)
+      .where(eq(schema.appSettingsTable.key, 'daily_scheduler_state'))
+      .get();
+    if (!row) {
+      return { dispatchedDates: [], recentRuns: [] };
+    }
+    try {
+      const parsed = JSON.parse(row.valueJson) as {
+        dispatchedDates?: string[];
+        recentRuns?: DailyScheduleLogEntry[];
+      };
+      return {
+        dispatchedDates: Array.isArray(parsed.dispatchedDates) ? parsed.dispatchedDates : [],
+        recentRuns: Array.isArray(parsed.recentRuns) ? parsed.recentRuns : [],
+      };
+    } catch {
+      return { dispatchedDates: [], recentRuns: [] };
+    }
+  }
+
+  public saveSchedulerState(state: {
+    dispatchedDates: string[];
+    recentRuns: DailyScheduleLogEntry[];
+  }): void {
+    const now = new Date().toISOString();
+    const existing = this.ctx.db
+      .select()
+      .from(schema.appSettingsTable)
+      .where(eq(schema.appSettingsTable.key, 'daily_scheduler_state'))
+      .get();
+    if (existing) {
+      this.ctx.db
+        .update(schema.appSettingsTable)
+        .set({ valueJson: JSON.stringify(state), updatedAt: now })
+        .where(eq(schema.appSettingsTable.key, 'daily_scheduler_state'))
+        .run();
+    } else {
+      this.ctx.db
+        .insert(schema.appSettingsTable)
+        .values({ key: 'daily_scheduler_state', valueJson: JSON.stringify(state), updatedAt: now })
+        .run();
+    }
+  }
+
+  public getCachedAiResponse(cacheKey: string): {
+    provider: string;
+    model: string;
+    payloadJson: string;
+  } | null {
+    const row = this.ctx.db
+      .select()
+      .from(schema.aiCache)
+      .where(eq(schema.aiCache.cacheKey, cacheKey))
+      .get();
+    if (!row) return null;
+    return { provider: row.provider, model: row.model, payloadJson: row.payloadJson };
+  }
+
+  public setCachedAiResponse(input: {
+    cacheKey: string;
+    provider: string;
+    model: string;
+    capability: string;
+    payloadJson: string;
+  }): void {
+    const now = new Date().toISOString();
+    const existing = this.ctx.db
+      .select()
+      .from(schema.aiCache)
+      .where(eq(schema.aiCache.cacheKey, input.cacheKey))
+      .get();
+    if (existing) {
+      this.ctx.db
+        .update(schema.aiCache)
+        .set({
+          provider: input.provider,
+          model: input.model,
+          payloadJson: input.payloadJson,
+          createdAt: now,
+        })
+        .where(eq(schema.aiCache.cacheKey, input.cacheKey))
+        .run();
+    } else {
+      this.ctx.db
+        .insert(schema.aiCache)
+        .values({
+          cacheKey: input.cacheKey,
+          provider: input.provider,
+          model: input.model,
+          capability: input.capability,
+          payloadJson: input.payloadJson,
+          createdAt: now,
+        })
+        .run();
+    }
   }
 
   private mapPublishingJob(r: typeof schema.publishingJobs.$inferSelect): PublishingJobRecord {

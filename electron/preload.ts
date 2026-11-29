@@ -52,14 +52,6 @@ const api: AutoDocApi = {
     previewVoice: (voice, stylePrompt, sampleText) =>
       ipcRenderer.invoke('pipeline:previewVoice', voice, stylePrompt, sampleText),
   },
-  youtube: {
-    saveOAuthClient: (clientId, clientSecret) => ipcRenderer.invoke('youtube:saveOAuthClient', clientId, clientSecret),
-    connect: () => ipcRenderer.invoke('youtube:connect'),
-    disconnect: () => ipcRenderer.invoke('youtube:disconnect'),
-    getConnectionStatus: () => ipcRenderer.invoke('youtube:getConnectionStatus'),
-    approvePublicUpload: (projectId, approved) => ipcRenderer.invoke('youtube:approvePublicUpload', projectId, approved),
-    upload: (projectId, privacyOverride) => ipcRenderer.invoke('youtube:upload', projectId, privacyOverride),
-  },
   publishing: {
     getUplikaStatus: () => ipcRenderer.invoke('publishing:getUplikaStatus'),
     saveUplikaKey: (apiKey) => ipcRenderer.invoke('publishing:saveUplikaKey', apiKey),
@@ -79,6 +71,11 @@ const api: AutoDocApi = {
     retryJob: (jobId) => ipcRenderer.invoke('publishing:retryJob', jobId),
     cancelJob: (jobId) => ipcRenderer.invoke('publishing:cancelJob', jobId),
     refreshJobStatus: (jobId) => ipcRenderer.invoke('publishing:refreshJobStatus', jobId),
+    approveJob: (jobId, approved) => ipcRenderer.invoke('publishing:approveJob', jobId, approved),
+    getSchedulerStatus: () => ipcRenderer.invoke('publishing:getSchedulerStatus'),
+    queueForDailySlot: (projectId, preferredDate) =>
+      ipcRenderer.invoke('publishing:queueForDailySlot', projectId, preferredDate),
+    runSchedulerTick: () => ipcRenderer.invoke('publishing:runSchedulerTick'),
   },
   models: {
     listProviders: () => ipcRenderer.invoke('models:listProviders'),

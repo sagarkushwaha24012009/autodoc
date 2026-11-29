@@ -255,3 +255,12 @@ export const routingDecisions = sqliteTable('routing_decisions', {
   fallbackUsed: integer('fallback_used', { mode: 'boolean' }).notNull().default(false),
   timestamp: text('timestamp').notNull(),
 });
+
+export const aiCache = sqliteTable('ai_cache', {
+  cacheKey: text('cache_key').primaryKey(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  capability: text('capability').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  createdAt: text('created_at').notNull(),
+});

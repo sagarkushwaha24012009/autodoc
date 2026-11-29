@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { EMBEDDED_THUMBNAIL_PROMPT_TEMPLATE, resolveStorytellingProfile } from '@shared/defaults';
 import {
   CAMERA_MOVEMENTS,
   EMOTION_MODES,
@@ -302,23 +303,26 @@ export async function executeScriptGeneration(
 
   const targetMinutes = Math.max(1, project.config.targetDurationMinutes || 8);
   const targetWords = Math.round(targetMinutes * 145);
+  const profile = resolveStorytellingProfile(project.config.documentaryType);
   const ctx = makeAiCtx(project, '03. Documentary Script Generation', 'text', undefined, 'script');
 
   const res = await router.runText(ctx, {
     systemInstruction: basePrompt,
     thinkingLevel: 'high',
     maxOutputTokens: 48000,
-    prompt: `Write a complete, engaging documentary script in ${project.config.language}.
+    prompt: `Write a high-retention documentary script in ${project.config.language}.
 Topic: "${project.config.topic}"
 Target Duration: ${targetMinutes} minutes (~${targetWords} spoken words total).
 Target Audience: "${project.config.targetAudience}"
-Style: "${project.config.documentaryType}"
+Storytelling Profile: ${profile.label} (${profile.referenceChannel})
 
-Requirements:
-- Conversational, human-friendly storytelling. Avoid robotic AI clichés ("delve into", "tapestry", "in today's fast-paced world").
-- Open with an intriguing hook, build curiosity, include concrete explanations/examples, use suspense only where earned, finish with a memorable conclusion and natural call to action.
-- Preserve strict factual accuracy grounded in the Research Report below. No fabricated quotes.
-- Break the narration into logical sections (~4-10 sections) with emotion tags from: ${EMOTION_MODES.join(', ')}.
+Storytelling & Hook Directives:
+- Hook (First 3-8 seconds): ${profile.hookDirective} NO greetings, NO "welcome back", NO "in today's video", NO slow channel intros.
+- Spoken Cadence & Rhythm: ${profile.pacingDirective} Alternate sharp 4-8 word punchlines with vivid 12-18 word causal explanations tailored for natural human voiceover.
+- Visual Reinforcement: Structure beats so concrete actions, causal contrast, data, or survival tension drive clean 3-4.5s visual shifts without fluff or vague filler.
+- Avoid robotic AI clichés ("delve into", "tapestry", "in today's fast-paced world", "game-changer").
+- Preserve strict factual accuracy grounded in the Verified Research Report below. Zero fabricated quotes.
+- Break narration into 4-12 tight sections with emotion tags from: ${EMOTION_MODES.join(', ')}.
 
 Verified Research Report:
 ${JSON.stringify(research)}`,
@@ -818,9 +822,10 @@ export async function executeStoryboardAndScenePrompts(
   const styleLockPhrase =
     repo.listPrompts().find((p) => p.id === 'prompt-scene-style-lock')?.content ??
     project.config.styleLockPhrase;
+  const profile = resolveStorytellingProfile(project.config.documentaryType);
 
-  const beatTargetSec = totalDur >= 600 ? 3.8 : 4.5;
-  // Build raw timed visual windows (~3 to 6s) from real transcript sentences
+  const beatTargetSec = totalDur >= 600 ? 3.2 : 3.6;
+  // Build raw timed visual windows (~2.8 to 4.5s) from real transcript sentences
   const rawBeats: Array<{ startSec: number; endSec: number; narration: string }> = [];
   let curStart = 0;
   let curText: string[] = [];
@@ -837,8 +842,8 @@ export async function executeStoryboardAndScenePrompts(
     const isLast = i === sentences.length - 1;
 
     if (span >= beatTargetSec || isLast) {
-      // If a single sentence is long (> 7.5s), subdivide meaningfully into 2 visual beats
-      if (span > 7.5 && curText.join(' ').split(/\s+/).length > 14) {
+      // Subdivide long sentences (> 4.8s) into crisp visual beats so shots never stall
+      if (span > 4.8 && curText.join(' ').split(/\s+/).length > 10) {
         const words = curText.join(' ').split(/\s+/);
         const parts = Math.max(2, Math.min(4, Math.round(span / beatTargetSec)));
         const chunkLen = Math.ceil(words.length / parts);
@@ -888,11 +893,15 @@ export async function executeStoryboardAndScenePrompts(
     const slice = rawBeats.slice(start, start + PROMPT_BATCH_SIZE);
     const res = await router.runText(ctx, {
       thinkingLevel: 'medium',
-      prompt: `Generate rich visual storyboard scenes for beats ${start + 1}..${start + slice.length}.
+      prompt: `Generate high-retention visual storyboard scenes for beats ${start + 1}..${start + slice.length} (${profile.label}).
+Visual Tone Target: ${profile.visualStyleHint}
+
 Rules:
-- Draw ONLY what the narration requires — concrete visual metaphors, actions, environments, and objects. No random text inside images unless explicitly needed.
+- Draw ONLY what the narration requires — concrete visual metaphors, split-panel contrasts, clear character gestures, and environmental depth. No random gibberish text rendered inside illustrations.
 - Reference established characters strictly by their @Name tag (${characters.map((c) => c.mention).join(', ') || 'none'}) — NEVER write "the same person".
 - Set negationConcept=true ONLY when the narration explicitly negates, debunks, or rejects an idea (for red X overlay); otherwise false.
+- Supply concise onScreenText (2-4 punchy uppercase/metric callout words, e.g. "$4.2B GONE", "14 HOURS LEFT", or empty string "" if narration alone carries the beat).
+- Supply realistic durationHintSec (between 2.5 and 4.8) matching punchy visual cut rhythm.
 - Choose varied cameraMovement from: ${CAMERA_MOVEMENTS.join(', ')}
 - Choose varied transition from: ${TRANSITIONS.join(', ')}
 - Choose motionGraphic from: ${MOTION_GRAPHICS.join(', ')}
@@ -924,6 +933,8 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
                 transition: { type: 'string' },
                 motionGraphic: { type: 'string' },
                 motionGraphicText: { type: 'string' },
+                onScreenText: { type: 'string' },
+                durationHintSec: { type: 'number' },
                 sceneCorePrompt: { type: 'string' },
               },
               required: [
@@ -938,6 +949,8 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
                 'cameraMovement',
                 'transition',
                 'motionGraphic',
+                'onScreenText',
+                'durationHintSec',
                 'sceneCorePrompt',
               ],
             },
@@ -962,6 +975,8 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
         transition: string;
         motionGraphic: string;
         motionGraphicText?: string;
+        onScreenText?: string;
+        durationHintSec?: number;
         sceneCorePrompt: string;
       }>;
     }>(res.text);
@@ -977,20 +992,25 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
       const validTrans = (TRANSITIONS as readonly string[]).includes(gen?.transition ?? '')
         ? (gen!.transition as TransitionType)
         : TRANSITIONS[globalIdx % 4];
-      const validMg = (MOTION_GRAPHICS as readonly string[]).includes(gen?.motionGraphic ?? '')
+      const cleanOnScreenText = gen?.onScreenText?.trim() || undefined;
+      let validMg: MotionGraphicType = (MOTION_GRAPHICS as readonly string[]).includes(gen?.motionGraphic ?? '')
         ? (gen!.motionGraphic as MotionGraphicType)
         : 'None';
+      if (validMg === 'None' && cleanOnScreenText && globalIdx % 2 === 0) {
+        validMg = 'Callout graphics';
+      }
 
       const core = gen?.sceneCorePrompt || gen?.visualDescription || beat.narration;
       // Append locked style phrase VERBATIM without altering a single character!
       const finalPrompt = `${core} ${styleLockPhrase}`;
+      const durationSec = Math.max(0.5, beat.endSec - beat.startSec);
 
       allScenes.push({
         sceneId,
         index: globalIdx,
         startSec: beat.startSec,
         endSec: beat.endSec,
-        durationSec: Math.max(0.5, beat.endSec - beat.startSec),
+        durationSec,
         narration: beat.narration,
         visualDescription: gen?.visualDescription || beat.narration,
         shotType: gen?.shotType || 'Medium Shot',
@@ -1009,7 +1029,12 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
         cameraMovement: validCam,
         transition: validTrans,
         motionGraphic: validMg,
-        motionGraphicText: gen?.motionGraphicText,
+        motionGraphicText: gen?.motionGraphicText?.trim() || cleanOnScreenText,
+        onScreenText: cleanOnScreenText,
+        durationHintSec:
+          typeof gen?.durationHintSec === 'number' && Number.isFinite(gen.durationHintSec)
+            ? Number(Math.max(2.0, Math.min(6.0, gen.durationHintSec)).toFixed(2))
+            : Number(Math.max(2.5, Math.min(4.8, durationSec)).toFixed(2)),
       });
     }
 
@@ -1021,6 +1046,24 @@ ${slice.map((b, idx) => `[${start + idx}] (${formatSceneId(b.startSec)} ${b.star
     );
     repo.saveArtifact(project.id, 'scenes', allScenes);
   }
+
+  fs.mkdirSync(path.join(project.rootPath, 'script'), { recursive: true });
+  fs.writeFileSync(
+    path.join(project.rootPath, 'script', 'scene_blocks.json'),
+    JSON.stringify(
+      allScenes.map((s) => ({
+        scene_id: s.sceneId,
+        narration: s.narration,
+        visual_prompt: s.prompt,
+        camera_motion: s.cameraMovement,
+        on_screen_text: s.onScreenText ?? '',
+        duration_hint: s.durationHintSec ?? Number(s.durationSec.toFixed(2)),
+      })),
+      null,
+      2
+    ),
+    'utf8'
+  );
 
   return allScenes;
 }
@@ -1165,11 +1208,16 @@ export async function executeThumbnailGeneration(
   const styleLock =
     repo.listPrompts().find((p) => p.id === 'prompt-scene-style-lock')?.content ??
     project.config.styleLockPhrase;
+  const profile = resolveStorytellingProfile(project.config.documentaryType);
 
   const conceptRes = await router.runText(textCtx, {
     systemInstruction: thumbTpl,
-    prompt: `Create 2 distinct YouTube thumbnail concepts for documentary "${script.title}" (topic: "${project.topic}").
-Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait) and an illustration prompt without embedded text.`,
+    prompt: `Create 2 high-CTR, mobile-legible YouTube thumbnail concepts for "${script.title}" (topic: "${project.topic}", style: ${profile.label}).
+Rules:
+- Avoid generic visual clutter. Pick ONE unmistakable focal subject positioned on the right two-thirds so left-side bold typography stays unobstructed.
+- shortHookText: max 2-4 punchy uppercase words creating immediate curiosity gap (accurate, zero fake clickbait).
+- accentColors: crisp complementary duo matching the story tone (e.g., "electric cyan and white" or "ember gold and crimson").
+- nicheCategory: crisp niche label (e.g., "Documentary Mystery", "Historical Survival", "Behavioral Explainer").`,
     jsonSchema: {
       type: 'object',
       properties: {
@@ -1180,9 +1228,13 @@ Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait)
             properties: {
               concept: { type: 'string' },
               titleOverlay: { type: 'string' },
+              shortHookText: { type: 'string' },
+              focalSubject: { type: 'string' },
+              nicheCategory: { type: 'string' },
+              accentColors: { type: 'string' },
               imagePrompt: { type: 'string' },
             },
-            required: ['concept', 'titleOverlay', 'imagePrompt'],
+            required: ['concept', 'titleOverlay', 'shortHookText', 'focalSubject', 'nicheCategory', 'accentColors', 'imagePrompt'],
           },
         },
       },
@@ -1191,7 +1243,15 @@ Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait)
   });
 
   const parsed = safeJsonParse<{
-    concepts: Array<{ concept: string; titleOverlay: string; imagePrompt: string }>;
+    concepts: Array<{
+      concept: string;
+      titleOverlay: string;
+      shortHookText?: string;
+      focalSubject?: string;
+      nicheCategory?: string;
+      accentColors?: string;
+      imagePrompt: string;
+    }>;
   }>(conceptRes.text);
 
   const options: ThumbnailOption[] = [];
@@ -1201,9 +1261,18 @@ Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait)
     const c = list[i];
     const rawPath = path.join(thumbDir, `thumb_raw_${i + 1}.png`);
     const finalPath = path.join(thumbDir, `thumb_${i + 1}.png`);
+    const hookText = (c.shortHookText || c.titleOverlay || 'UNTOLD TRUTH').trim();
+
+    const embeddedPrompt = EMBEDDED_THUMBNAIL_PROMPT_TEMPLATE
+      .replace('[VIDEO_TITLE]', script.title || project.topic)
+      .replace('[NICHE_CATEGORY]', c.nicheCategory || project.config.documentaryType || 'Editorial Documentary')
+      .replace('[MATCH_REFERENCE_STYLE]', `${profile.visualStyleHint}, ${styleLock}`)
+      .replace('[CLEAR_SINGLE_FOCAL_SUBJECT]', c.focalSubject || c.imagePrompt)
+      .replace('[ACCENT_COLORS]', c.accentColors || (i === 0 ? 'electric cyan (#22D3EE) and white' : 'ember orange (#F97316) and crimson'))
+      .replace('[SHORT_HOOK_TEXT]', hookText);
 
     const imgRes = await router.runImage(imgCtx, {
-      prompt: `${c.imagePrompt}. ${styleLock}`,
+      prompt: `${embeddedPrompt} Artwork brief: ${c.imagePrompt}`,
       aspectRatio: '16:9',
       imageSize: '1K',
     });
@@ -1212,7 +1281,7 @@ Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait)
     const composed = await composeYouTubeThumbnail({
       rawImagePath: rawPath,
       outPath: finalPath,
-      titleOverlay: c.titleOverlay,
+      titleOverlay: hookText,
       accentColor: i === 0 ? '#22D3EE' : '#F97316',
     });
 
@@ -1220,8 +1289,8 @@ Each concept needs a short 2-4 word punchy titleOverlay (accurate, no clickbait)
     options.push({
       id,
       concept: c.concept,
-      titleOverlay: c.titleOverlay,
-      prompt: c.imagePrompt,
+      titleOverlay: hookText,
+      prompt: embeddedPrompt,
       rawImagePath: rawPath,
       finalImagePath: finalPath,
       width: composed.width,
@@ -1312,7 +1381,7 @@ Chapters: ${chapters.map((c) => `${c.timestamp} ${c.title}`).join('\n')}`,
     chapters,
     madeForKids: false,
     language: project.config.language,
-    visibility: settings.youtube.defaultPrivacy,
+    visibility: settings.publishing.defaultPrivacy,
     generatedAt: new Date().toISOString(),
   };
 }

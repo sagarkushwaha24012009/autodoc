@@ -38,35 +38,44 @@ export async function composeYouTubeThumbnail(options: {
   const H = 720;
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const lines = wrapTitle(titleOverlay || 'THE UNTOLD STORY', 15);
+  const compactTitle = (titleOverlay || 'THE UNTOLD STORY').trim().split(/\s+/).filter(Boolean).slice(0, 4).join(' ');
+  const lines = wrapTitle(compactTitle, 12);
+  const fontSize = lines.length >= 3 ? 88 : lines.length === 2 ? 104 : 114;
+  const lineHeight = Math.round(fontSize * 1.1);
+  const startY = Math.round(H * 0.36) - Math.round(((lines.length - 1) * lineHeight) / 2);
 
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
       <defs>
         <linearGradient id="leftScrim" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="rgba(8,11,17,0.92)"/>
-          <stop offset="48%" stop-color="rgba(8,11,17,0.68)"/>
-          <stop offset="100%" stop-color="rgba(8,11,17,0.05)"/>
+          <stop offset="0%" stop-color="rgba(5,8,15,0.92)"/>
+          <stop offset="44%" stop-color="rgba(5,8,15,0.58)"/>
+          <stop offset="85%" stop-color="rgba(5,8,15,0.06)"/>
+          <stop offset="100%" stop-color="rgba(5,8,15,0.16)"/>
+        </linearGradient>
+        <linearGradient id="edgeVignette" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="rgba(5,8,15,0.22)"/>
+          <stop offset="50%" stop-color="rgba(5,8,15,0.0)"/>
+          <stop offset="100%" stop-color="rgba(5,8,15,0.68)"/>
         </linearGradient>
       </defs>
       <rect width="${W}" height="${H}" fill="url(#leftScrim)"/>
-      <rect x="52" y="54" width="12" height="${lines.length * 98 + 20}" rx="6" fill="${accentColor}"/>
+      <rect width="${W}" height="${H}" fill="url(#edgeVignette)"/>
+      <rect x="52" y="${Math.max(44, startY - fontSize + 10)}" width="12" height="${lines.length * lineHeight}" rx="6" fill="${accentColor}"/>
       ${lines
         .map(
           (line, idx) => `
-          <text x="88" y="${142 + idx * 98}" font-family="Segoe UI, Arial Black, sans-serif" font-size="84" font-weight="900" fill="#0B0D12" stroke="#0B0D12" stroke-width="14" stroke-linejoin="round">${escapeXml(line)}</text>
-          <text x="88" y="${142 + idx * 98}" font-family="Segoe UI, Arial Black, sans-serif" font-size="84" font-weight="900" fill="${idx === lines.length - 1 ? accentColor : '#FFFFFF'}">${escapeXml(line)}</text>`
+          <text x="86" y="${startY + idx * lineHeight}" font-family="Impact, 'Arial Black', 'Segoe UI Black', sans-serif" font-size="${fontSize}" font-weight="900" letter-spacing="1.5" fill="#05080F" stroke="#05080F" stroke-width="18" stroke-linejoin="round">${escapeXml(line)}</text>
+          <text x="86" y="${startY + idx * lineHeight}" font-family="Impact, 'Arial Black', 'Segoe UI Black', sans-serif" font-size="${fontSize}" font-weight="900" letter-spacing="1.5" fill="${idx === lines.length - 1 ? accentColor : '#F8FAFC'}">${escapeXml(line)}</text>`
         )
         .join('')}
-      <rect x="88" y="${H - 94}" width="264" height="44" rx="10" fill="rgba(15,23,42,0.9)" stroke="${accentColor}" stroke-width="2"/>
-      <text x="220" y="${H - 65}" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="800" fill="#F8FAFC" text-anchor="middle" letter-spacing="2">DOCUMENTARY</text>
     </svg>
   `;
 
   await sharp(rawImagePath)
     .resize(W, H, { fit: 'cover', position: 'centre' })
     .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
-    .png()
+    .png({ compressionLevel: 9, palette: true })
     .toFile(outPath);
 
   const stats = await sharp(outPath).stats();

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   AppSettings,
+  DailySchedulerStatus,
   DashboardSummary,
   FallbackEventRecord,
   LocalDownloadProgressEvent,
@@ -64,13 +65,8 @@ interface StudioState {
   prompts: PromptTemplateRecord[];
   settings: AppSettings | null;
   notifications: NotificationItem[];
-  youtubeStatus: {
-    connected: boolean;
-    channelTitle?: string;
-    channelId?: string;
-    hasClientConfig: boolean;
-  } | null;
   uplikaStatus: UplikaConnectionSummary | null;
+  schedulerStatus: DailySchedulerStatus | null;
   publishingJobs: PublishingJobRecord[];
   liveProgress: Record<string, PipelineProgressEvent>;
   renderProgress: Record<string, RenderProgressEvent>;
@@ -85,7 +81,6 @@ interface StudioState {
   refreshLocalAi: () => Promise<void>;
   refreshPrompts: () => Promise<void>;
   refreshSettings: () => Promise<void>;
-  refreshYouTubeStatus: () => Promise<void>;
   refreshPublishing: () => Promise<void>;
 }
 
@@ -110,8 +105,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   prompts: [],
   settings: null,
   notifications: [],
-  youtubeStatus: null,
   uplikaStatus: null,
+  schedulerStatus: null,
   publishingJobs: [],
   liveProgress: {},
   renderProgress: {},
@@ -230,7 +225,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   refreshAll: async () => {
-    const [appInfo, dashboard, projects, providers, models, fallbackLogs, usageMetrics, routerStatus, prompts, settings, notifications, youtubeStatus, uplikaStatus, publishingJobs] =
+    const [appInfo, dashboard, projects, providers, models, fallbackLogs, usageMetrics, routerStatus, prompts, settings, notifications, uplikaStatus, schedulerStatus, publishingJobs] =
       await Promise.all([
         window.autoDoc.app.getInfo(),
         window.autoDoc.app.getDashboard(),
@@ -243,8 +238,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         window.autoDoc.prompts.list(),
         window.autoDoc.settings.get(),
         window.autoDoc.app.getNotifications(),
-        window.autoDoc.youtube.getConnectionStatus(),
         window.autoDoc.publishing.getUplikaStatus(),
+        window.autoDoc.publishing.getSchedulerStatus(),
         window.autoDoc.publishing.listJobs(),
       ]);
 
@@ -275,8 +270,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       prompts,
       settings,
       notifications,
-      youtubeStatus,
       uplikaStatus,
+      schedulerStatus,
       publishingJobs,
       currentProjectId,
     });
@@ -352,16 +347,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ settings });
   },
 
-  refreshYouTubeStatus: async () => {
-    const youtubeStatus = await window.autoDoc.youtube.getConnectionStatus();
-    set({ youtubeStatus });
-  },
-
   refreshPublishing: async () => {
-    const [uplikaStatus, publishingJobs] = await Promise.all([
+    const [uplikaStatus, schedulerStatus, publishingJobs] = await Promise.all([
       window.autoDoc.publishing.getUplikaStatus(),
+      window.autoDoc.publishing.getSchedulerStatus(),
       window.autoDoc.publishing.listJobs(),
     ]);
-    set({ uplikaStatus, publishingJobs });
+    set({ uplikaStatus, schedulerStatus, publishingJobs });
   },
 }));

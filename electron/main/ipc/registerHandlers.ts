@@ -19,12 +19,12 @@ import type { StudioRepository } from '../db/repositories';
 import type { CredentialStore } from '../security/credentials';
 import type { FallbackRouter } from '../ai/fallbackRouter';
 import type { PipelineOrchestrator } from '../pipeline/orchestrator';
-import type { YouTubeService } from '../youtube/youtubeService';
 import { verifyBinaries } from '../media/ffmpegRunner';
 import { runTrendingTopicSuggestions } from '../pipeline/stageHandlers';
 import { assertInsideDir } from '../security/paths';
 import type { UplikaProvider } from '../publishing/uplikaProvider';
 import type { PublishingService } from '../publishing/publishingService';
+import type { UplikaDailyScheduler } from '../publishing/dailyScheduler';
 import { validateYouTubePublishInput } from '../publishing/types';
 import { UPLIKA_CONNECTIONS_URL } from '../publishing/uplikaClient';
 import { detectAllLocalRuntimes, getLocalAiStorageDir } from '../localAi/runtimeDetector';
@@ -69,12 +69,12 @@ export function registerIpcHandlers(deps: {
   creds: CredentialStore;
   router: FallbackRouter;
   orchestrator: PipelineOrchestrator;
-  youtube: YouTubeService;
   uplika: UplikaProvider;
   publishing: PublishingService;
+  scheduler: UplikaDailyScheduler;
   onDownloadProgress?: (ev: LocalDownloadProgressEvent) => void;
 }): void {
-  const { repo, creds, router, orchestrator, youtube, uplika, publishing, onDownloadProgress } = deps;
+  const { repo, creds, router, orchestrator, uplika, publishing, scheduler, onDownloadProgress } = deps;
 
   const assertPathAllowed = (targetPath: string): string => {
     const settings = repo.getSettings();
@@ -283,15 +283,25 @@ export function registerIpcHandlers(deps: {
   });
 
   ipcMain.handle('pipeline:previewVoice', async (_e, voice: unknown, stylePrompt: unknown, sampleText: unknown) => {
-    const key = creds.getSecret('provider:gemini:apiKey') ?? '';
-    if (!key) throw new Error('Configure your Gemini API key in AI Models to preview voice narration.');
     const settings = repo.getSettings();
-    const res = await router.getGeminiProvider().generateSpeech(key, settings.aiProviders.primaryTtsModel, {
-      voiceName: nonEmptyStr.parse(voice),
-      styleInstructions: nonEmptyStr.parse(stylePrompt),
-      text: nonEmptyStr.parse(sampleText),
-      language: 'en-US',
-    });
+    const res = await router.runSpeech(
+      {
+        projectId: null,
+        taskName: 'Voice Narration Preview',
+        taskKey: 'tts',
+        capability: 'tts',
+        allowPaidFallback: settings.aiProviders.allowPaidFallback && !settings.smartRouter.freeOnlyStrict,
+        maxCostPerProjectUsd: settings.aiProviders.maxCostPerProjectUsd,
+        currentProjectCostUsd: 0,
+        automaticFallback: true,
+      },
+      {
+        voiceName: nonEmptyStr.parse(voice),
+        styleInstructions: nonEmptyStr.parse(stylePrompt),
+        text: nonEmptyStr.parse(sampleText),
+        language: 'en-US',
+      }
+    );
     const previewDir = path.join(app.getPath('userData'), 'voice_previews');
     fs.mkdirSync(previewDir, { recursive: true });
     const outPath = path.join(previewDir, `preview_${Date.now()}.wav`);
@@ -299,42 +309,7 @@ export function registerIpcHandlers(deps: {
     return { filePath: outPath, voiceUsed: res.voiceUsed };
   });
 
-  // YouTube
-  ipcMain.handle('youtube:saveOAuthClient', (_e, clientId: unknown, clientSecret: unknown) =>
-    youtube.saveOAuthClient(nonEmptyStr.parse(clientId), nonEmptyStr.parse(clientSecret))
-  );
-  ipcMain.handle('youtube:connect', () => youtube.connectViaLoopback());
-  ipcMain.handle('youtube:disconnect', () => youtube.disconnect());
-  ipcMain.handle('youtube:getConnectionStatus', () => youtube.getConnectionStatus());
-  ipcMain.handle('youtube:approvePublicUpload', (_e, projectId: unknown, approved: unknown) => {
-    const pid = nonEmptyStr.parse(projectId);
-    const isApp = z.boolean().parse(approved);
-    const cur = repo.getArtifact(pid, 'youtube_upload') as Record<string, unknown> | null;
-    const updated = {
-      status: 'prepared',
-      videoId: null,
-      videoUrl: null,
-      privacyStatus: 'private',
-      thumbnailUploaded: false,
-      processingStatus: null,
-      uploadedAt: null,
-      verifiedAt: null,
-      errorMessage: null,
-      ...(cur ?? {}),
-      approvedForPublic: isApp,
-      approvedAt: isApp ? new Date().toISOString() : null,
-    };
-    repo.saveArtifact(pid, 'youtube_upload', updated);
-    return updated;
-  });
-  ipcMain.handle('youtube:upload', (_e, projectId: unknown, privacyOverride?: unknown) =>
-    orchestrator.performYouTubeUpload(
-      nonEmptyStr.parse(projectId),
-      privacyOverride ? z.enum(['private', 'unlisted', 'public']).parse(privacyOverride) : undefined
-    )
-  );
-
-  // Uplika Publishing
+  // Uplika Publishing (Sole YouTube Publisher & Daily 10:00 AM Scheduler)
   ipcMain.handle('publishing:getUplikaStatus', () => uplika.getStatus());
   ipcMain.handle('publishing:saveUplikaKey', async (_e, apiKey: unknown) => {
     uplika.saveApiKey(nonEmptyStr.parse(apiKey));
@@ -432,6 +407,16 @@ export function registerIpcHandlers(deps: {
   ipcMain.handle('publishing:refreshJobStatus', (_e, jobId: unknown) =>
     publishing.refreshJobStatus(nonEmptyStr.parse(jobId))
   );
+  ipcMain.handle('publishing:approveJob', (_e, jobId: unknown, approved: unknown) =>
+    publishing.approveJob(nonEmptyStr.parse(jobId), z.boolean().parse(approved))
+  );
+  ipcMain.handle('publishing:getSchedulerStatus', () => scheduler.getStatus());
+  ipcMain.handle('publishing:queueForDailySlot', (_e, projectId: unknown, preferredDate?: unknown) =>
+    scheduler.queueForDailySlot(nonEmptyStr.parse(projectId), {
+      preferredDate: typeof preferredDate === 'string' && preferredDate ? preferredDate : undefined,
+    })
+  );
+  ipcMain.handle('publishing:runSchedulerTick', () => scheduler.tick());
 
   // Models & Providers (Smart Free AI Router)
   ipcMain.handle('models:listProviders', () => repo.listProviders());
@@ -461,20 +446,6 @@ export function registerIpcHandlers(deps: {
     const pid = nonEmptyStr.parse(providerId);
     const prov = repo.listProviders().find((p) => p.id === pid);
     if (!prov) throw new Error(`Provider not found: ${pid}`);
-    if (pid === 'youtube') {
-      const ok = youtube.getConnectionStatus().connected;
-      const res = {
-        ok,
-        message: ok ? 'YouTube connected.' : 'Not authorized yet.',
-        availableModels: [] as string[],
-      };
-      repo.updateProvider(pid, {
-        status: res.ok ? 'connected' : 'error',
-        lastTestedAt: new Date().toISOString(),
-        lastError: res.ok ? undefined : res.message,
-      });
-      return res;
-    }
     return router.testProvider(pid);
   });
   ipcMain.handle('models:discoverFreeModels', (_e, providerId?: unknown) =>

@@ -339,6 +339,15 @@ CREATE TABLE IF NOT EXISTS publishing_jobs (
   published_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_publishing_jobs_proj ON publishing_jobs(project_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS ai_cache (
+  cache_key TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  capability TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 `;
 
 function ensureColumn(sqlite: DatabaseSync, table: string, colName: string, colDef: string): void {
@@ -391,6 +400,9 @@ function seedDefaults(
   defaultOutputDir: string
 ): void {
   const now = new Date().toISOString();
+
+  // Remove deprecated direct YouTube OAuth provider rows when upgrading existing databases
+  db.delete(schema.providers).where(eq(schema.providers.id, 'youtube')).run();
 
   const existingProviders = db.select().from(schema.providers).all();
   const existingProvIds = new Set(existingProviders.map((p) => p.id));

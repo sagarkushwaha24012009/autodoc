@@ -106,15 +106,98 @@ export const DEFAULT_PROVIDERS_CATALOG: SeedProviderSpec[] = [
     baseUrl: 'local://sd',
     quotaNote: 'Offline scene generation via LCM Dreamshaper v7 (CPU) + instant Procedural SVG/Sharp renderer.',
   },
+];
+
+export const EMBEDDED_THUMBNAIL_PROMPT_TEMPLATE = `Create a high-CTR 16:9 YouTube thumbnail for a story titled '[VIDEO_TITLE]' in the niche of '[NICHE_CATEGORY]'. Visual style: [MATCH_REFERENCE_STYLE]. Main subject: [CLEAR_SINGLE_FOCAL_SUBJECT], positioned cleanly with breathing room and high figure-ground separation. Lighting & color: dramatic directional lighting, rich contrast, [ACCENT_COLORS] highlights, no cluttered background noise. Text overlay (optional, max 2-4 punchy words): '[SHORT_HOOK_TEXT]' in a bold, ultra-legible display font with strong contrast/outline, never covering the focal subject. Composition optimized for small mobile screens, sharp details, no watermarks.`;
+
+export const STORYTELLING_STYLE_PROFILES: Array<{
+  id: string;
+  label: string;
+  referenceChannel: string;
+  hookDirective: string;
+  pacingDirective: string;
+  visualStyleHint: string;
+}> = [
   {
-    id: 'youtube',
-    name: 'YouTube Data API v3 (OAuth Desktop Loopback)',
-    type: 'youtube',
-    enabled: true,
-    baseUrl: 'https://www.googleapis.com/youtube/v3',
-    quotaNote: 'Requires Google Cloud Desktop OAuth Client ID & Secret.',
+    id: 'auto_reference',
+    label: 'Auto Reference Blend (Documentary + Ink + Curiosity)',
+    referenceChannel: '@CEOzoned · @goldenhistory-n9h · @Inkexplainer96 · @StickyInk96 · @quark5050',
+    hookDirective:
+      'Open within the first 3-8 seconds using an immediate paradox, tension point, or visceral question. Never greet viewers or say "in today\'s video".',
+    pacingDirective:
+      'Use crisp, varied spoken-cadence sentences alternating punchy 4-8 word hooks with 12-18 word causal explanations and clear scene transitions.',
+    visualStyleHint:
+      'bold 2D editorial ink outlines with expressive cartoon silhouettes, matte muted slate/sage/sand fills, and electric cyan/coral/red focal contrast',
+  },
+  {
+    id: 'ceo_zoned',
+    label: 'Documentary & Rise/Fall (@CEOzoned Style)',
+    referenceChannel: '@CEOzoned',
+    hookDirective:
+      'Open with the single highest-stakes turning point, valuation, or looming collapse within 5 seconds—then rewind chronologically.',
+    pacingDirective:
+      'Build a tight causal rise-and-fall arc with concrete numbers, product pivots, boardroom conflicts, and punchy year/metric callouts on screen.',
+    visualStyleHint:
+      'moody high-contrast editorial documentary style, focal founder/tech silhouettes, dark charcoal/slate atmospheric grading with sharp gold or electric cyan UI highlights',
+  },
+  {
+    id: 'golden_history',
+    label: 'Dark / High-Stakes History (@goldenhistory-n9h Style)',
+    referenceChannel: '@goldenhistory-n9h',
+    hookDirective:
+      'Drop the viewer straight into a moment of extreme historical danger, military discipline, or mortal stakes in the first sentence.',
+    pacingDirective:
+      'Layer vivid sensory historical details, unforgiving logistics, rising suspense, and an unforgettable strategic payoff.',
+    visualStyleHint:
+      'dramatic ink-washed historical illustration, bold chiaroscuro contrast, warm bronze/amber torchlight accents against deep shadow slate',
+  },
+  {
+    id: 'ink_explainer',
+    label: 'Visual Ink & Behavioral Explainer (@Inkexplainer96 Style)',
+    referenceChannel: '@Inkexplainer96',
+    hookDirective:
+      'Frame a massive historical leap or hidden behavioral mystery immediately so the viewer needs to see the visual explanation.',
+    pacingDirective:
+      'Every spoken line pairs directly with a clean visual metaphor, diagram, or split-screen contrast beat that advances comprehension.',
+    visualStyleHint:
+      'clean 2D hand-drawn ink cartoon explainer aesthetic (bold 3-4px black outlines, smooth round white character heads, thick expressive eyebrows, flat muted sage/slate/cream fills with crisp electric cyan UI accents and split-panel framing)',
+  },
+  {
+    id: 'sticky_ink',
+    label: 'Strange History & Survival (@StickyInk96 Style)',
+    referenceChannel: '@StickyInk96',
+    hookDirective:
+      'Challenge a common modern assumption about survival or daily ancient life in the first 5 seconds with stark contrast.',
+    pacingDirective:
+      'Fast curiosity escalation backed by surprising archaeological or survival facts and gritty day-in-the-life specifics.',
+    visualStyleHint:
+      'expressive ink-line cartoon character storytelling, warm parchment & cool slate tones, stark directional rim lighting and coral/red danger emphasis',
+  },
+  {
+    id: 'quark_curiosity',
+    label: 'Curiosity, Nature & Psychology (@quark5050 Style)',
+    referenceChannel: '@quark5050',
+    hookDirective:
+      'Open with an irresistible, counterintuitive question about perception, animal minds, or everyday human psychology.',
+    pacingDirective:
+      'Shift perspective dynamically between everyday relatable observations, controlled experiments, and mind-bending evolutionary insights.',
+    visualStyleHint:
+      'clean whimsical ink-and-cel explainer style, vivid environmental perspective shifts, warm natural greens/amber balanced with crisp slate and cyan callouts',
   },
 ];
+
+export function resolveStorytellingProfile(documentaryType?: string) {
+  const query = (documentaryType ?? '').toLowerCase();
+  return (
+    STORYTELLING_STYLE_PROFILES.find(
+      (p) =>
+        p.id === query ||
+        query.includes(p.referenceChannel.toLowerCase()) ||
+        query.includes(p.id.replace('_', ' ')) ||
+        p.label.toLowerCase().includes(query && query.length > 3 ? query : '__none__')
+    ) ?? STORYTELLING_STYLE_PROFILES[0]
+  );
+}
 
 export const PIPELINE_TASK_SPECS: Array<{
   key: PipelineTaskKey;
@@ -176,7 +259,7 @@ export const DEFAULT_STYLE_PALETTE = [
 ];
 
 export const DEFAULT_BUILT_IN_STYLE_LOCK_PHRASE =
-  'Modern hand-drawn 2D cartoon documentary explainer illustration, clean bold black outlines of consistent thickness, large round smooth white ball-shaped heads, simple black dot eyes, thick expressive eyebrows, simple line mouths, no noses, no ears, slim simple cartoon bodies, solid black mitten-style gloved hands, modern 2026 clothing with clean folds, richly detailed contemporary backgrounds, fine linework, accurate contemporary props, flat color fills, soft cel shading, subtle gradients, modern ambient lighting, matte paper-grain texture, soft vignette, clear balanced composition, expressive cartoon emotion, consistent character design, crisp clean lines, high detail, cool slate and warm sand palette with electric cyan, soft sage green and coral orange accents, no photorealism, no 3D rendering, no anime.';
+  'Modern hand-drawn 2D ink-outline cartoon documentary explainer illustration, crisp uniform 3-4px bold black ink outlines, large round smooth white ball-shaped heads, simple black oval dot eyes, thick expressive eyebrows, clean line mouths, no noses, no ears, slim proportional cartoon bodies, solid black mitten-style gloved hands, modern casual clothing with clean flat folds, richly detailed environmental backgrounds, flat matte color fills, soft cel shading, subtle directional lighting gradients, warm parchment and cool slate palette with muted sage green, terracotta, and sharp electric cyan or red UI/diagram accents, split-panel clarity where useful, balanced 16:9 composition, zero photorealism, zero 3D CGI, zero anime.';
 
 export const DEFAULT_VOICE_STYLE_PROMPT =
   'Narrate in a friendly, warm, conversational, clear and engaging style. Sound like a knowledgeable storyteller explaining an interesting documentary topic to a friend. Avoid robotic delivery. Maintain natural pacing, emphasis, emotion and pauses. Do not exaggerate emotions.';
@@ -1425,10 +1508,10 @@ export const DEFAULT_PROMPT_TEMPLATES: Omit<PromptTemplateRecord, 'updatedAt'>[]
   {
     id: 'prompt-script',
     category: 'script',
-    name: 'Documentary Script Writer',
-    description: 'Crafts an engaging, conversational, fact-verified documentary narration.',
-    defaultContent: `Write a compelling, human-friendly documentary narration based strictly on the verified research report. Open with an irresistible hook, build curiosity, use simple conversational phrasing without repetitive AI clichés or filler, weave vivid examples and logical progression, match the target runtime (~145 words/minute), and end with a memorable conclusion and natural call to action.`,
-    content: `Write a compelling, human-friendly documentary narration based strictly on the verified research report. Open with an irresistible hook, build curiosity, use simple conversational phrasing without repetitive AI clichés or filler, weave vivid examples and logical progression, match the target runtime (~145 words/minute), and end with a memorable conclusion and natural call to action.`,
+    name: 'High-Retention Documentary Script Writer',
+    description: 'Crafts high-retention documentary & ink-explainer narration inspired by @CEOzoned, @goldenhistory-n9h, @Inkexplainer96, @StickyInk96, and @quark5050.',
+    defaultContent: `Write a high-retention documentary script grounded strictly in verified research. Start within the first 3-8 seconds with an immediate hook (paradox, bold stakes, or provocative question)—never open with greetings or filler. Use short, punchy spoken-cadence sentences varying in length for dynamic vocal rhythm, clear causal escalation, visual beats with crisp on-screen text cues, and a sharp closing payoff.`,
+    content: `Write a high-retention documentary script grounded strictly in verified research. Start within the first 3-8 seconds with an immediate hook (paradox, bold stakes, or provocative question)—never open with greetings or filler. Use short, punchy spoken-cadence sentences varying in length for dynamic vocal rhythm, clear causal escalation, visual beats with crisp on-screen text cues, and a sharp closing payoff.`,
     isLockedVerbatim: false,
     version: 1,
   },
@@ -1465,10 +1548,10 @@ export const DEFAULT_PROMPT_TEMPLATES: Omit<PromptTemplateRecord, 'updatedAt'>[]
   {
     id: 'prompt-thumbnail',
     category: 'thumbnail',
-    name: 'YouTube Thumbnail Concept',
-    description: 'Designs high-contrast, small-screen-readable 16:9 documentary thumbnails without misleading clutter.',
-    defaultContent: `Design a high-contrast 16:9 YouTube documentary thumbnail illustration with a single clear focal subject, expressive emotion, bold silhouette separation, cool slate and electric cyan or coral orange focal contrast, clean background breathing room for title text, no small text inside the illustration itself.`,
-    content: `Design a high-contrast 16:9 YouTube documentary thumbnail illustration with a single clear focal subject, expressive emotion, bold silhouette separation, cool slate and electric cyan or coral orange focal contrast, clean background breathing room for title text, no small text inside the illustration itself.`,
+    name: 'High-CTR YouTube Thumbnail Prompt',
+    description: 'Reference-calibrated 16:9 thumbnail prompt with single focal isolation, high contrast, and bold 2-4 word mobile-legible display text.',
+    defaultContent: EMBEDDED_THUMBNAIL_PROMPT_TEMPLATE,
+    content: EMBEDDED_THUMBNAIL_PROMPT_TEMPLATE,
     isLockedVerbatim: false,
     version: 1,
   },
@@ -1544,29 +1627,29 @@ export function createDefaultSettings(baseProjectsDir: string, defaultOutputDir:
     },
     videoEditing: {
       fps: 30,
-      minSceneSec: 3,
-      maxSceneSec: 6,
+      minSceneSec: 2.8,
+      maxSceneSec: 4.5,
       enableMotionGraphics: true,
       enableCharacterMotion: true,
       enableSpecialClips: true,
     },
     captions: {
       font: 'Segoe UI',
-      fontSize: 52,
+      fontSize: 56,
       position: 'bottom',
       color: '#FFFFFF',
-      outlineColor: '#0B0D12',
+      outlineColor: '#080B10',
       shadowColor: '#000000',
       highlightColor: '#22D3EE',
-      animation: 'Word-by-Word Highlighting',
-      maxWordsPerCaption: 6,
+      animation: 'Keyword Emphasis',
+      maxWordsPerCaption: 5,
       enabled: true,
     },
     audio: {
       voiceoverVolume: 1.0,
-      musicVolume: 0.16,
-      sfxVolume: 0.42,
-      duckingAmountDb: -8,
+      musicVolume: 0.12,
+      sfxVolume: 0.38,
+      duckingAmountDb: -10,
       enableAiMusic: false,
     },
     export: {
@@ -1574,12 +1657,6 @@ export function createDefaultSettings(baseProjectsDir: string, defaultOutputDir:
       outputDir: defaultOutputDir,
       ffmpegPath: '',
       ffprobePath: '',
-    },
-    youtube: {
-      defaultPrivacy: 'private',
-      requireApprovalBeforePublic: true,
-      channelUrl: '',
-      oauthClientIdConfigured: false,
     },
     publishing: {
       defaultProvider: 'uplika',
@@ -1589,6 +1666,11 @@ export function createDefaultSettings(baseProjectsDir: string, defaultOutputDir:
       defaultPrivacy: 'private',
       requireConfirmBeforePublic: true,
       markAiGeneratedDefault: true,
+      dailyScheduleEnabled: true,
+      dailyScheduleTime: '10:00',
+      dailyScheduleTimezone: 'Asia/Kolkata',
+      autoQueueCompletedProjects: true,
+      lastScheduledDate: null,
     },
     automation: {
       autoContinueBatches: true,

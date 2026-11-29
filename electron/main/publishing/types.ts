@@ -315,7 +315,7 @@ export function validateYouTubePublishInput(input: {
 }
 
 export interface PublishingProvider {
-  readonly id: 'uplika' | 'youtube_direct';
+  readonly id: 'uplika';
   readonly name: string;
   getStatus(): Promise<UplikaConnectionSummary>;
   testConnection(): Promise<{ ok: boolean; message: string; summary: UplikaConnectionSummary }>;

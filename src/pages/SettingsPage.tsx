@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, FolderOpen, KeyRound, RefreshCw, Save, Trash2, UploadCloud, Video } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, FolderOpen, KeyRound, RefreshCw, Save, Trash2, UploadCloud } from 'lucide-react';
 import { CAPTION_ANIMATIONS, type CaptionAnimation } from '@shared/pipeline';
 import { GEMINI_TTS_VOICES } from '@shared/defaults';
 import type { AppSettings, OutputQuality } from '@shared/types';
@@ -17,7 +17,6 @@ const CATEGORIES = [
   'Audio',
   'Export',
   'Publishing',
-  'YouTube',
   'Storage',
   'Automation',
   'Notifications',
@@ -27,14 +26,11 @@ const CATEGORIES = [
 type SettingsCategory = (typeof CATEGORIES)[number];
 
 export function SettingsPage() {
-  const { settings, youtubeStatus, uplikaStatus, refreshSettings, refreshYouTubeStatus, refreshPublishing, setActiveNav, setErrorBanner } =
+  const { settings, uplikaStatus, schedulerStatus, refreshSettings, refreshPublishing, setActiveNav, setErrorBanner } =
     useStudioStore();
 
   const [category, setCategory] = useState<SettingsCategory>('General');
   const [draft, setDraft] = useState<AppSettings | null>(null);
-  const [ytClientId, setYtClientId] = useState('');
-  const [ytClientSecret, setYtClientSecret] = useState('');
-  const [connectingYt, setConnectingYt] = useState(false);
   const [uplikaKeyInput, setUplikaKeyInput] = useState('');
   const [showUplikaKey, setShowUplikaKey] = useState(false);
   const [testingUplika, setTestingUplika] = useState(false);
@@ -787,6 +783,101 @@ export function SettingsPage() {
                 )}
               </div>
 
+              {/* Daily 10:00 AM Uplika Schedule */}
+              <div className="p-3.5 rounded-lg studio-elevated space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold studio-text-primary flex items-center gap-2">
+                      Daily Automated Publishing Schedule (10:00 AM)
+                      <Badge tone={draft.publishing.dailyScheduleEnabled ? 'success' : 'neutral'}>
+                        {draft.publishing.dailyScheduleEnabled ? `${draft.publishing.dailyScheduleTime} · ${draft.publishing.dailyScheduleTimezone}` : 'Paused'}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] studio-text-muted">
+                      Next scheduled window:{' '}
+                      {schedulerStatus?.nextRunIso
+                        ? `${schedulerStatus.nextSlotDate} at ${schedulerStatus.targetTime} (${schedulerStatus.timeZone}) · ${new Date(schedulerStatus.nextRunIso).toLocaleString()}`
+                        : '10:00 AM (Asia/Kolkata)'}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.publishing.dailyScheduleEnabled}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          publishing: { ...draft.publishing, dailyScheduleEnabled: e.target.checked },
+                        })
+                      }
+                    />
+                    <span>Enable Daily Slot</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <Field label="Daily Publish Time (24h)">
+                    <input
+                      type="time"
+                      value={draft.publishing.dailyScheduleTime}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          publishing: { ...draft.publishing, dailyScheduleTime: e.target.value || '10:00' },
+                        })
+                      }
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="Target Timezone">
+                    <input
+                      value={draft.publishing.dailyScheduleTimezone}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          publishing: { ...draft.publishing, dailyScheduleTimezone: e.target.value || 'Asia/Kolkata' },
+                        })
+                      }
+                      placeholder="Asia/Kolkata"
+                      className={inputCls}
+                    />
+                  </Field>
+                  <Field label="Default Privacy">
+                    <select
+                      value={draft.publishing.defaultPrivacy}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          publishing: {
+                            ...draft.publishing,
+                            defaultPrivacy: e.target.value as 'private' | 'unlisted' | 'public',
+                          },
+                        })
+                      }
+                      className={inputCls}
+                    >
+                      <option value="private">Private (Review Safe)</option>
+                      <option value="unlisted">Unlisted</option>
+                      <option value="public">Public (Approval Required)</option>
+                    </select>
+                  </Field>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs studio-text-secondary cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.publishing.autoQueueCompletedProjects}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        publishing: { ...draft.publishing, autoQueueCompletedProjects: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>Automatically queue completed documentaries for approval &amp; the next 10:00 AM Uplika slot</span>
+                </label>
+              </div>
+
               {/* Setup Guide & Docs */}
               <AlertBox tone="info" title="Uplika YouTube Publishing Setup">
                 1. Create an API key on Uplika (Dashboard → API Keys) with <code>accounts:read</code>, <code>posts:read</code>, and <code>posts:write</code> scopes.
@@ -804,93 +895,6 @@ export function SettingsPage() {
                   Quickstart
                 </a>
               </AlertBox>
-            </div>
-          )}
-
-          {category === 'YouTube' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 rounded-lg studio-elevated">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <Video className="w-5 h-5 text-rose-400" />
-                  <div>
-                    <div className="font-semibold studio-text-primary">
-                      {youtubeStatus?.connected ? youtubeStatus.channelTitle : 'Not Connected'}
-                    </div>
-                    <div className="studio-text-muted">Official YouTube Data API v3 Desktop OAuth</div>
-                  </div>
-                </div>
-                {youtubeStatus?.connected ? (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={async () => {
-                      await window.autoDoc.youtube.disconnect();
-                      await refreshYouTubeStatus();
-                    }}
-                  >
-                    Disconnect
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={connectingYt}
-                    onClick={async () => {
-                      setConnectingYt(true);
-                      try {
-                        const res = await window.autoDoc.youtube.connect();
-                        if (!res.connected && res.error) setErrorBanner(res.error);
-                        await refreshYouTubeStatus();
-                      } finally {
-                        setConnectingYt(false);
-                      }
-                    }}
-                  >
-                    Connect YouTube Account
-                  </Button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Field label="Google OAuth Desktop Client ID">
-                  <input
-                    value={ytClientId}
-                    onChange={(e) => setYtClientId(e.target.value)}
-                    placeholder={youtubeStatus?.hasClientConfig ? 'Client ID stored securely' : 'xxxx.apps.googleusercontent.com'}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label="Google OAuth Client Secret">
-                  <input
-                    type="password"
-                    value={ytClientSecret}
-                    onChange={(e) => setYtClientSecret(e.target.value)}
-                    placeholder={youtubeStatus?.hasClientConfig ? 'Secret stored securely' : 'GOCSPX-...'}
-                    className={inputCls}
-                  />
-                </Field>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={async () => {
-                  if (!ytClientId.trim() || !ytClientSecret.trim()) return;
-                  await window.autoDoc.youtube.saveOAuthClient(ytClientId, ytClientSecret);
-                  setYtClientId('');
-                  setYtClientSecret('');
-                  await refreshYouTubeStatus();
-                }}
-              >
-                Save OAuth Client Credentials
-              </Button>
-              <Field label="Channel URL (Optional reference)">
-                <input
-                  value={draft.youtube.channelUrl}
-                  onChange={(e) => setDraft({ ...draft, youtube: { ...draft.youtube, channelUrl: e.target.value } })}
-                  placeholder="https://www.youtube.com/@yourchannel"
-                  className={inputCls}
-                />
-              </Field>
             </div>
           )}
 

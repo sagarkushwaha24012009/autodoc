@@ -6,7 +6,6 @@ import {
   Pause,
   Play,
   RefreshCw,
-  ShieldAlert,
   SkipForward,
   Square,
   UploadCloud,
@@ -30,16 +29,19 @@ export function ProductionQueuePage() {
     currentBundle,
     liveProgress,
     lastRouteDecision,
-    youtubeStatus,
+    uplikaStatus,
+    schedulerStatus,
+    publishingJobs,
     setActiveNav,
     refreshCurrentBundle,
+    refreshPublishing,
     refreshAll,
     setErrorBanner,
   } = useStudioStore();
 
   const [detailTab, setDetailTab] = useState<'stages' | 'batches' | 'script' | 'youtube' | 'logs'>('stages');
   const [editingScript, setEditingScript] = useState<string | null>(null);
-  const [uploadingYt, setUploadingYt] = useState(false);
+  const [queueingUplika, setQueueingUplika] = useState(false);
 
   if (!currentBundle) {
     return (
@@ -56,7 +58,7 @@ export function ProductionQueuePage() {
     );
   }
 
-  const { project, stages, batches, research, script, voiceover, characters, scenes, thumbnails, youtubeMetadata, youtubeUpload, logs } =
+  const { project, stages, batches, research, script, voiceover, characters, scenes, thumbnails, youtubeMetadata, logs } =
     currentBundle;
   const prog = liveProgress[project.id];
   const completedCount = stages.filter((s) => s.status === 'completed' || s.status === 'skipped').length;
@@ -202,7 +204,7 @@ export function ProductionQueuePage() {
           { id: 'stages', label: `30-Stage Pipeline (${completedCount}/30)` },
           { id: 'batches', label: `Image Batches (${batches.length})` },
           { id: 'script', label: 'Research, Script & Voiceover' },
-          { id: 'youtube', label: 'Thumbnail, Metadata & YouTube' },
+          { id: 'youtube', label: 'Thumbnail, Metadata & Uplika Queue' },
           { id: 'logs', label: `Logs (${logs.length})` },
         ].map((t) => (
           <Button
@@ -483,94 +485,85 @@ export function ProductionQueuePage() {
             </div>
           </Card>
 
-          {/* YouTube Publishing Gate */}
+          {/* Uplika-Only Publishing & Daily 10:00 AM Queue */}
           <Card className="p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold studio-text-primary flex items-center gap-2">
                 <UploadCloud className="w-4 h-4 text-cyan-400" />
-                Official YouTube Publishing Workflow
+                Uplika Publishing &amp; Daily 10:00 AM Queue
               </h3>
-              <Badge tone={youtubeStatus?.connected ? 'success' : 'warning'}>
-                {youtubeStatus?.connected ? `Connected: ${youtubeStatus.channelTitle}` : 'YouTube Not Connected'}
+              <Badge tone={uplikaStatus?.status === 'connected' ? 'success' : 'warning'}>
+                {uplikaStatus?.status === 'connected'
+                  ? `Connected (${uplikaStatus.youtubeAccounts[0]?.displayName || 'Channel Ready'})`
+                  : `Uplika: ${uplikaStatus?.status.replace('_', ' ') ?? 'Setup Needed'}`}
               </Badge>
             </div>
 
-            {!youtubeStatus?.connected ? (
-              <AlertBox tone="warning" title="Connect YouTube OAuth First">
-                Configure your Google Cloud Desktop OAuth Client ID & Secret and authorize your channel in{' '}
+            {uplikaStatus?.status !== 'connected' ? (
+              <AlertBox tone="warning" title="Connect Uplika Under Settings → Publishing">
+                Direct YouTube OAuth has been removed. Configure your Uplika API key &amp; link your YouTube channel under{' '}
                 <button onClick={() => setActiveNav('settings')} className="underline font-semibold cursor-pointer">
-                  Settings → YouTube
+                  Settings → Publishing
                 </button>.
               </AlertBox>
             ) : (
               <div className="space-y-3">
                 <div className="p-3 rounded-lg studio-elevated flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-2.5 text-xs studio-text-primary cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(youtubeUpload?.approvedForPublic)}
-                      onChange={async (e) => {
-                        await window.autoDoc.youtube.approvePublicUpload(project.id, e.target.checked);
-                        await refreshCurrentBundle();
-                      }}
-                    />
-                    <span className="flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 text-amber-400" />
-                      I reviewed the final video & metadata and approve publishing (required for Public upload).
-                    </span>
-                  </label>
+                  <div className="text-xs studio-text-secondary">
+                    Next Daily Window:{' '}
+                    <strong className="studio-text-primary">
+                      {schedulerStatus?.nextRunIso
+                        ? `${schedulerStatus.nextSlotDate} ${schedulerStatus.targetTime} (${schedulerStatus.timeZone})`
+                        : '10:00 AM Asia/Kolkata'}
+                    </strong>
+                    {publishingJobs.find((j) => j.projectId === project.id) && (
+                      <span className="ml-2 text-cyan-300">
+                        · Job status: {publishingJobs.find((j) => j.projectId === project.id)!.status}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
                       variant="secondary"
-                      loading={uploadingYt}
+                      loading={queueingUplika}
+                      disabled={!currentBundle.renderResult?.outputPath}
                       onClick={async () => {
-                        setUploadingYt(true);
+                        setQueueingUplika(true);
                         try {
-                          await window.autoDoc.youtube.upload(project.id, 'private');
+                          await window.autoDoc.publishing.queueForDailySlot(project.id);
+                          await refreshPublishing();
                           await refreshCurrentBundle();
                         } catch (err) {
                           setErrorBanner(err instanceof Error ? err.message : String(err));
                         } finally {
-                          setUploadingYt(false);
+                          setQueueingUplika(false);
                         }
                       }}
                     >
-                      Upload as Private
+                      Queue for 10:00 AM Slot
                     </Button>
                     <Button
                       size="sm"
                       variant="primary"
-                      loading={uploadingYt}
-                      disabled={!youtubeUpload?.approvedForPublic}
-                      onClick={async () => {
-                        setUploadingYt(true);
-                        try {
-                          await window.autoDoc.youtube.upload(project.id, 'public');
-                          await refreshCurrentBundle();
-                        } catch (err) {
-                          setErrorBanner(err instanceof Error ? err.message : String(err));
-                        } finally {
-                          setUploadingYt(false);
-                        }
-                      }}
+                      onClick={() => setActiveNav('publishing')}
                     >
-                      Publish Publicly
+                      Review &amp; Approve in Publishing
                     </Button>
                   </div>
                 </div>
 
-                {youtubeUpload?.videoUrl && (
-                  <AlertBox tone="success" title="Upload Verified on YouTube">
-                    Video ID: <strong>{youtubeUpload.videoId}</strong> · Privacy: {youtubeUpload.privacyStatus} ·{' '}
+                {publishingJobs.find((j) => j.projectId === project.id)?.youtubeUrl && (
+                  <AlertBox tone="success" title="Published via Uplika">
                     <a
-                      href={youtubeUpload.videoUrl}
+                      href={publishingJobs.find((j) => j.projectId === project.id)!.youtubeUrl!}
                       target="_blank"
                       rel="noreferrer"
                       className="underline inline-flex items-center gap-1"
                     >
-                      {youtubeUpload.videoUrl} <ExternalLink className="w-3 h-3" />
+                      {publishingJobs.find((j) => j.projectId === project.id)!.youtubeUrl}{' '}
+                      <ExternalLink className="w-3 h-3" />
                     </a>
                   </AlertBox>
                 )}

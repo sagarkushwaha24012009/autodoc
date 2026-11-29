@@ -8,7 +8,7 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import { GEMINI_TTS_VOICES } from '@shared/defaults';
+import { GEMINI_TTS_VOICES, STORYTELLING_STYLE_PROFILES } from '@shared/defaults';
 import type { AspectRatio, OutputQuality, ProjectProductionConfig, TrendInsight } from '@shared/types';
 import { mediaUrl, useStudioStore } from '../store/useStudioStore';
 import { AlertBox, Badge, Button, Card, Field, inputCls } from '../components/ui';
@@ -23,7 +23,7 @@ export function NewProductionPage() {
   const [targetDurationMinutes, setTargetDurationMinutes] = useState(8);
   const [language, setLanguage] = useState(settings?.general.defaultLanguage ?? 'English');
   const [targetAudience, setTargetAudience] = useState('Curious general documentary audience');
-  const [documentaryType, setDocumentaryType] = useState('Modern Investigative Explainer');
+  const [documentaryType, setDocumentaryType] = useState('auto_reference');
   const [narrationVoice, setNarrationVoice] = useState(settings?.voice.defaultVoice ?? 'Enzo');
   const [voiceStyle, setVoiceStyle] = useState(settings?.voice.defaultStylePrompt ?? '');
   const [voicePace, setVoicePace] = useState(settings?.voice.defaultPace ?? 1.0);
@@ -62,7 +62,16 @@ export function NewProductionPage() {
   const [voicePreviewPath, setVoicePreviewPath] = useState<string | null>(null);
   const [previewingVoice, setPreviewingVoice] = useState(false);
 
-  const geminiConfigured = providers.some((p) => p.id === 'gemini' && p.enabled && p.hasApiKey);
+  const aiConfigured = providers.some(
+    (p) =>
+      p.enabled &&
+      (p.hasApiKey ||
+        p.id === 'ollama' ||
+        p.id === 'llamacpp' ||
+        p.id === 'whisper_local' ||
+        p.id === 'piper_local' ||
+        p.id === 'sd_local')
+  );
   const styleLockPrompt = prompts.find((p) => p.id === 'prompt-scene-style-lock');
   const styleLockPhrase = styleLockPrompt?.content ?? settings?.imageGeneration.styleLockPhrase ?? '';
 
@@ -98,8 +107,8 @@ export function NewProductionPage() {
       setErrorBanner('Please enter a documentary topic or idea (at least 3 characters).');
       return;
     }
-    if (startImmediately && !geminiConfigured) {
-      setErrorBanner('Configure your Google Gemini API key in AI Models before starting automated production.');
+    if (startImmediately && !aiConfigured) {
+      setErrorBanner('Configure a Free Cloud API key or Local AI model in AI Models before starting automated production.');
       return;
     }
 
@@ -165,9 +174,9 @@ export function NewProductionPage() {
         </Badge>
       </div>
 
-      {!geminiConfigured && (
-        <AlertBox tone="warning" title="Gemini API Key Required for AI Generation">
-          Add and test your Google AI Studio / Gemini API key in{' '}
+      {!aiConfigured && (
+        <AlertBox tone="warning" title="Configure Free Cloud API or Local AI Provider">
+          Add a free cloud API key (Gemini, OpenRouter, NVIDIA NIM) or configure a local model under{' '}
           <button onClick={() => setActiveNav('ai_models')} className="underline font-semibold cursor-pointer">
             AI Models
           </button>{' '}
@@ -302,7 +311,7 @@ export function NewProductionPage() {
               variant="secondary"
               size="sm"
               loading={previewingVoice}
-              disabled={!geminiConfigured}
+              disabled={!aiConfigured}
               onClick={() => void handleVoicePreview()}
             >
               <Volume2 className="w-3.5 h-3.5" /> Test Voice Sample
@@ -332,13 +341,18 @@ export function NewProductionPage() {
                     className={inputCls}
                   />
                 </Field>
-                <Field label="Documentary Type">
-                  <input
-                    type="text"
+                <Field label="Storytelling Style Profile">
+                  <select
                     value={documentaryType}
                     onChange={(e) => setDocumentaryType(e.target.value)}
                     className={inputCls}
-                  />
+                  >
+                    {STORYTELLING_STYLE_PROFILES.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.label}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="Custom Script Prompt">
                   <select
@@ -503,7 +517,7 @@ export function NewProductionPage() {
               variant="secondary"
               size="sm"
               loading={loadingTrends}
-              disabled={!geminiConfigured}
+              disabled={!aiConfigured}
               onClick={() => void handleDiscoverTrends()}
             >
               Find Ideas

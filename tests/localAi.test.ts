@@ -119,9 +119,9 @@ describe('Hybrid Local + Cloud AI System, Per-Task Overrides & Hardware Safety',
     expect(cloudPlan.candidates.length).toBeGreaterThan(0);
     expect(cloudPlan.candidates.every((m) => !isLocalProviderId(m.providerId))).toBe(true);
 
-    // 3) AUTOMATIC hybrid mode:
-    // - Prefers installed Local Ollama for text/script generation
-    // - Prefers fast Cloud Nano Banana for images when a cloud key exists (saves 100 min CPU time)
+    // 3) AUTOMATIC Tiered mode (Cloud-Free First -> Local Fallback):
+    // - Prioritizes active Cloud-Free endpoints (Gemini/OpenRouter/NVIDIA) when healthy & keyed
+    // - Keeps Local Ollama/Whisper/Piper/SD models immediately behind as Tier 2 offline/429 fallbacks
     repo.updateSettings({
       localAi: {
         ...repo.getSettings().localAi,
@@ -138,7 +138,9 @@ describe('Hybrid Local + Cloud AI System, Per-Task Overrides & Hardware Safety',
       currentProjectCostUsd: 0,
       automaticFallback: true,
     });
-    expect(isLocalProviderId(hybridText.candidates[0].providerId)).toBe(true);
+    expect(isLocalProviderId(hybridText.candidates[0].providerId)).toBe(false);
+    expect(hybridText.candidates[0].tier).toBe('free');
+    expect(hybridText.candidates.some((m) => isLocalProviderId(m.providerId))).toBe(true);
 
     const hybridImage = router.resolveCandidateModels({
       projectId: null,
@@ -151,6 +153,83 @@ describe('Hybrid Local + Cloud AI System, Per-Task Overrides & Hardware Safety',
       automaticFallback: true,
     });
     expect(hybridImage.candidates[0].providerId).toBe('gemini');
+    expect(hybridImage.candidates.some((m) => isLocalProviderId(m.providerId))).toBe(true);
+  });
+
+  it('caches intermediate AI responses and automatically falls back from failing Cloud-Free to Local Ollama in automatic mode', async () => {
+    creds.setSecret('provider:gemini:apiKey', 'AIzaSyTestCloudQuota0000000000000');
+    router.setLocalAvailabilityForTests({ ollamaTags: ['qwen2.5:1.5b'] });
+    repo.updateSettings({
+      localAi: {
+        ...repo.getSettings().localAi,
+        executionMode: 'automatic',
+      },
+    });
+
+    const gemini = router.getGeminiProvider();
+    let cloudCalls = 0;
+    vi.spyOn(gemini, 'generateText').mockImplementation(async () => {
+      cloudCalls += 1;
+      throw new Error('429 RESOURCE_EXHAUSTED quota exceeded');
+    });
+
+    let ollamaCalls = 0;
+    const origFetchImpl = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/tags')) {
+        return new Response(JSON.stringify({ models: [{ name: 'qwen2.5:1.5b' }] }), { status: 200 });
+      }
+      if (url.includes('/api/chat')) {
+        ollamaCalls += 1;
+        return new Response(
+          JSON.stringify({
+            message: { role: 'assistant', content: 'Hook: Every civilization depends on one hidden trade route.' },
+            prompt_eval_count: 18,
+            eval_count: 14,
+          }),
+          { status: 200 }
+        );
+      }
+      return origFetchImpl(input, init);
+    }) as typeof fetch;
+
+    const first = await router.runTextWithMeta(
+      {
+        projectId: null,
+        taskName: '03. Documentary Script',
+        taskKey: 'script',
+        capability: 'text',
+        allowPaidFallback: false,
+        maxCostPerProjectUsd: 0,
+        currentProjectCostUsd: 0,
+        automaticFallback: true,
+      },
+      { prompt: 'Explain bronze age tin trade routes in 2 sentences.' }
+    );
+
+    expect(cloudCalls).toBeGreaterThan(0);
+    expect(ollamaCalls).toBe(1);
+    expect(first.provider).toBe('ollama');
+    expect(first.text).toContain('Hook:');
+
+    // Re-run identical request -> served directly from ai_cache (0 extra model calls)
+    const second = await router.runTextWithMeta(
+      {
+        projectId: null,
+        taskName: '03. Documentary Script',
+        taskKey: 'script',
+        capability: 'text',
+        allowPaidFallback: false,
+        maxCostPerProjectUsd: 0,
+        currentProjectCostUsd: 0,
+        automaticFallback: true,
+      },
+      { prompt: 'Explain bronze age tin trade routes in 2 sentences.' }
+    );
+    expect(ollamaCalls).toBe(1);
+    expect(second.text).toBe(first.text);
+    expect(second.decision.reason.toLowerCase()).toContain('cache hit');
   });
 
   it('respects Per-Task Model Overrides and recovers from 404 stuck transcription across fallback models', async () => {

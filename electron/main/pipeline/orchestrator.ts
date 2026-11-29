@@ -28,7 +28,8 @@ import { inspectImageFile } from '../media/imageInspector';
 import { buildDocumentaryTimeline, evaluateQualityControl } from '../media/timelineBuilder';
 import { renderDocumentaryVideo } from '../media/videoRenderer';
 import { composeYouTubeThumbnail } from '../media/thumbnailGen';
-import type { YouTubeService } from '../youtube/youtubeService';
+import type { PublishingService } from '../publishing/publishingService';
+import type { UplikaDailyScheduler } from '../publishing/dailyScheduler';
 import {
   executeAssetVerification,
   executeCharacterIdentificationAndPrompts,
@@ -55,17 +56,24 @@ interface ActiveJobControl {
 export class PipelineOrchestrator {
   private readonly repo: StudioRepository;
   private readonly router: FallbackRouter;
-  private readonly youtube: YouTubeService;
+  private readonly publishing: PublishingService;
+  private readonly scheduler: UplikaDailyScheduler;
   private readonly activeJobs = new Map<string, ActiveJobControl>();
   private readonly activeRenders = new Map<string, AbortController>();
   private readonly queue: string[] = [];
   private onProgress?: (ev: PipelineProgressEvent) => void;
   private onRenderProgress?: (ev: RenderProgressEvent) => void;
 
-  constructor(repo: StudioRepository, router: FallbackRouter, youtube: YouTubeService) {
+  constructor(
+    repo: StudioRepository,
+    router: FallbackRouter,
+    publishing: PublishingService,
+    scheduler: UplikaDailyScheduler
+  ) {
     this.repo = repo;
     this.router = router;
-    this.youtube = youtube;
+    this.publishing = publishing;
+    this.scheduler = scheduler;
   }
 
   public setCallbacks(cbs: {
@@ -940,50 +948,45 @@ export class PipelineOrchestrator {
         const rr = this.repo.getArtifact<RenderResult>(project.id, 'render_result');
         const meta = this.repo.getArtifact<YouTubeMetadata>(project.id, 'youtube_metadata');
         if (!rr || !meta) throw new Error('Missing rendered video or YouTube metadata.');
-        const existing = this.repo.getArtifact<YouTubeUploadRecord>(project.id, 'youtube_upload');
-        const prepared: YouTubeUploadRecord = existing ?? {
+        const settings = this.repo.getSettings();
+        const job =
+          settings.publishing.autoQueueCompletedProjects && settings.publishing.dailyScheduleEnabled
+            ? await this.scheduler.queueForDailySlot(project.id)
+            : await this.publishing.prepareJob(project.id);
+        const prepared: YouTubeUploadRecord = {
           status: 'prepared',
-          approvedForPublic: false,
-          approvedAt: null,
-          videoId: null,
-          videoUrl: null,
-          privacyStatus: settings.youtube.defaultPrivacy || 'private',
-          thumbnailUploaded: false,
-          processingStatus: null,
-          uploadedAt: null,
-          verifiedAt: null,
-          errorMessage: null,
+          approvedForPublic: job.publicApproved,
+          approvedAt: job.publicApproved ? job.updatedAt : null,
+          videoId: job.youtubeVideoId,
+          videoUrl: job.youtubeUrl,
+          privacyStatus: job.privacyStatus,
+          thumbnailUploaded: Boolean(job.thumbnailMediaId),
+          processingStatus: job.status,
+          uploadedAt: job.publishedAt,
+          verifiedAt: job.publishedAt,
+          errorMessage: job.errorMessage,
         };
         this.repo.saveArtifact(project.id, 'youtube_upload', prepared);
         this.repo.updateStage(project.id, stageKey, {
-          outputSummary: `Prepared upload package (default visibility: ${prepared.privacyStatus}).`,
+          outputSummary: job.scheduledAt
+            ? `Prepared for Uplika Daily 10:00 AM (${settings.publishing.dailyScheduleTimezone}) slot.`
+            : `Prepared Uplika publishing draft (visibility: ${prepared.privacyStatus}).`,
         });
         return 'completed';
       }
 
       case 'user_publishing_approval': {
-        const up = this.repo.getArtifact<YouTubeUploadRecord>(project.id, 'youtube_upload');
-        const ytStatus = this.youtube.getConnectionStatus();
-        if (!ytStatus.connected || !up?.approvedForPublic) {
-          this.repo.saveArtifact(project.id, 'youtube_upload', {
-            ...(up ?? {
-              approvedForPublic: false,
-              approvedAt: null,
-              videoId: null,
-              videoUrl: null,
-              privacyStatus: 'private',
-              thumbnailUploaded: false,
-              processingStatus: null,
-              uploadedAt: null,
-              verifiedAt: null,
-              errorMessage: null,
-            }),
-            status: 'awaiting_approval',
-          });
+        const jobs = this.repo.listPublishingJobs(project.id);
+        const activeJob = jobs.find((j) => j.status !== 'cancelled' && j.status !== 'failed') ?? (await this.publishing.prepareJob(project.id));
+        const needsApproval =
+          activeJob.status === 'draft' ||
+          activeJob.status === 'awaiting_confirmation' ||
+          !activeJob.publicApproved;
+        if (needsApproval && activeJob.status !== 'published' && activeJob.status !== 'scheduled') {
           this.repo.updateStage(project.id, stageKey, {
-            outputSummary: ytStatus.connected
-              ? 'Waiting for explicit user approval to upload to YouTube.'
-              : 'Ready to publish — connect YouTube account in Settings and approve upload.',
+            outputSummary: activeJob.scheduledAt
+              ? `Ready in Uplika queue for ${activeJob.scheduledAt} (awaiting approval / 10:00 AM trigger).`
+              : 'Ready in Publishing -> Review & approve upload to YouTube via Uplika.',
           });
           return 'waiting_approval';
         }
@@ -991,20 +994,29 @@ export class PipelineOrchestrator {
       }
 
       case 'youtube_upload': {
-        const res = await this.performYouTubeUpload(project.id);
+        const jobs = this.repo.listPublishingJobs(project.id);
+        const targetJob = jobs.find((j) => j.status !== 'cancelled' && j.status !== 'failed') ?? (await this.publishing.prepareJob(project.id));
+        const doneJob =
+          targetJob.status === 'published' || targetJob.status === 'scheduled'
+            ? targetJob
+            : await this.publishing.dispatchExistingJob(targetJob.id);
         this.repo.updateStage(project.id, stageKey, {
-          outputSummary: `Uploaded video ID ${res.videoId}.`,
+          outputSummary: `Submitted via Uplika (${doneJob.status}${doneJob.youtubeVideoId ? `: ${doneJob.youtubeVideoId}` : ''}).`,
         });
         return 'completed';
       }
 
       case 'upload_verification': {
         const up = this.repo.getArtifact<YouTubeUploadRecord>(project.id, 'youtube_upload');
-        if (!up?.videoId || up.status !== 'verified') {
-          throw new Error('YouTube upload not confirmed by platform.');
+        const jobs = this.repo.listPublishingJobs(project.id);
+        const doneJob = jobs.find((j) => j.status === 'published' || j.status === 'scheduled');
+        if (!doneJob && (!up?.videoId || up.status !== 'verified')) {
+          throw new Error('Uplika publishing job has not completed or scheduled yet.');
         }
         this.repo.updateStage(project.id, stageKey, {
-          outputSummary: `Confirmed live on YouTube (${up.videoUrl}).`,
+          outputSummary: doneJob?.youtubeUrl
+            ? `Confirmed live on YouTube via Uplika (${doneJob.youtubeUrl}).`
+            : `Confirmed ${doneJob?.status ?? 'verified'} via Uplika.`,
         });
         return 'completed';
       }
@@ -1044,44 +1056,6 @@ export class PipelineOrchestrator {
 
   public cancelRender(projectId: string): void {
     this.activeRenders.get(projectId)?.abort();
-  }
-
-  public async performYouTubeUpload(
-    projectId: string,
-    privacyOverride?: 'private' | 'unlisted' | 'public'
-  ): Promise<YouTubeUploadRecord> {
-    const project = this.repo.getProject(projectId);
-    const meta = this.repo.getArtifact<YouTubeMetadata>(projectId, 'youtube_metadata');
-    const rr = this.repo.getArtifact<RenderResult>(projectId, 'render_result');
-    const thumbs = this.repo.getArtifact<ThumbnailOption[]>(projectId, 'thumbnails') ?? [];
-    const selectedThumb = thumbs.find((t) => t.selected) ?? thumbs[0] ?? null;
-    const uploadState =
-      this.repo.getArtifact<YouTubeUploadRecord>(projectId, 'youtube_upload') ?? {
-        status: 'prepared',
-        approvedForPublic: false,
-        approvedAt: null,
-        videoId: null,
-        videoUrl: null,
-        privacyStatus: 'private',
-        thumbnailUploaded: false,
-        processingStatus: null,
-        uploadedAt: null,
-        verifiedAt: null,
-        errorMessage: null,
-      };
-
-    if (!meta || !rr) throw new Error('Render video and metadata before uploading.');
-
-    const res = await this.youtube.uploadVideo({
-      project,
-      metadata: meta,
-      renderResult: rr,
-      thumbnail: selectedThumb,
-      uploadState,
-      privacyOverride,
-    });
-    this.repo.saveArtifact(projectId, 'youtube_upload', res);
-    return res;
   }
 
   public async regenerateAsset(projectId: string, assetId: string): Promise<void> {

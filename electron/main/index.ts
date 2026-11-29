@@ -7,11 +7,11 @@ import { StudioRepository } from './db/repositories';
 import { CredentialStore } from './security/credentials';
 import { assertInsideDir } from './security/paths';
 import { FallbackRouter } from './ai/fallbackRouter';
-import { YouTubeService } from './youtube/youtubeService';
 import { PipelineOrchestrator } from './pipeline/orchestrator';
 import { registerIpcHandlers } from './ipc/registerHandlers';
 import { UplikaProvider } from './publishing/uplikaProvider';
 import { PublishingService } from './publishing/publishingService';
+import { UplikaDailyScheduler } from './publishing/dailyScheduler';
 
 const mainDir = __dirname;
 
@@ -150,6 +150,10 @@ function createWindow(): void {
 
   if (isSmokeTest) {
     const rendererErrors: string[] = [];
+    const watchdog = setTimeout(() => {
+      console.error('AUTODOC_SMOKE_TIMEOUT: hung waiting for smoke check');
+      app.exit(1);
+    }, 20000);
     mainWindow.webContents.on('console-message', (ev) => {
       if (ev.level === 'error') rendererErrors.push(ev.message);
     });
@@ -157,8 +161,10 @@ function createWindow(): void {
       rendererErrors.push(`did-fail-load ${code}: ${desc}`);
     });
     mainWindow.webContents.once('did-finish-load', async () => {
+      console.error('AUTODOC_SMOKE_STEP: did-finish-load');
       try {
         await new Promise((r) => setTimeout(r, 800));
+        console.error('AUTODOC_SMOKE_STEP: running executeJavaScript');
         const result = await mainWindow!.webContents.executeJavaScript(`
           (async () => {
             const hasApi = Boolean(window.autoDoc);
@@ -171,6 +177,7 @@ function createWindow(): void {
             const s = hasApi ? await window.autoDoc.settings.get() : null;
             const pubStatus = hasApi ? await window.autoDoc.publishing.getUplikaStatus() : null;
             const pubJobs = hasApi ? await window.autoDoc.publishing.listJobs() : null;
+            const schedulerStatus = hasApi ? await window.autoDoc.publishing.getSchedulerStatus() : null;
             let outsideBlocked = false;
             if (hasApi) {
               try {
@@ -244,6 +251,7 @@ function createWindow(): void {
               localThreads: localResources?.logicalThreads ?? 0,
               pubStatus,
               pubJobsCount: Array.isArray(pubJobs) ? pubJobs.length : -1,
+              schedulerStatus,
               outsideBlocked,
               createdSlug: created?.slug || null,
               listedCountAfterCreate: listed.length,
@@ -257,21 +265,24 @@ function createWindow(): void {
           result?.info?.ffmpegReady &&
           result?.info?.ffprobeReady &&
           result?.promptCount >= 7 &&
-          result?.providerCount >= 12 &&
+          result?.providerCount >= 11 &&
           result?.modelCount >= 50 &&
           result?.localExecutionMode === 'automatic' &&
           result?.localRuntimeCount >= 6 &&
           result?.localCatalogCount >= 12 &&
           result?.localThreads >= 1 &&
           Boolean(result?.pubStatus && typeof result?.pubStatus?.status === 'string') &&
+          Boolean(result?.schedulerStatus && result?.schedulerStatus?.targetTime === '10:00') &&
           result?.pubJobsCount >= 0 &&
           result?.outsideBlocked === true &&
           Boolean(result?.createdSlug) &&
           result?.listedCountAfterCreate >= 1 &&
           result?.heading === 'Studio Dashboard' &&
           rendererErrors.length === 0;
+        clearTimeout(watchdog);
         app.exit(ok ? 0 : 1);
       } catch (err) {
+        clearTimeout(watchdog);
         console.error('AUTODOC_SMOKE_ERROR:', err);
         app.exit(1);
       }
@@ -312,12 +323,16 @@ app.whenReady().then(() => {
     defaultOutputDir
   );
   const creds = new CredentialStore(userDataDir, safeStorage);
+  // Strip any deprecated direct YouTube OAuth client secrets/tokens safely
+  for (const legacyKey of ['youtube:oauth:clientId', 'youtube:oauth:clientSecret', 'youtube:oauth:tokens']) {
+    if (creds.hasSecret(legacyKey)) creds.deleteSecret(legacyKey);
+  }
   const repo = new StudioRepository(dbCtx, creds);
   const router = new FallbackRouter(repo, creds);
-  const youtube = new YouTubeService(repo, creds);
   const uplika = new UplikaProvider(repo, creds);
   const publishing = new PublishingService(repo, uplika);
-  const orchestrator = new PipelineOrchestrator(repo, router, youtube);
+  const scheduler = new UplikaDailyScheduler(repo, publishing, uplika);
+  const orchestrator = new PipelineOrchestrator(repo, router, publishing, scheduler);
 
   // Recover any interrupted jobs cleanly on startup
   const recovered = repo.recoverInterruptedProjects();
@@ -353,11 +368,14 @@ app.whenReady().then(() => {
     creds,
     router,
     orchestrator,
-    youtube,
     uplika,
     publishing,
+    scheduler,
     onDownloadProgress: (ev) => sendToRenderer('event:localDownloadProgress', ev),
   });
+  if (process.env.AUTODOC_SMOKE_TEST !== '1') {
+    scheduler.start();
+  }
   createWindow();
 
   app.on('activate', () => {
@@ -365,6 +383,7 @@ app.whenReady().then(() => {
   });
 
   app.on('before-quit', () => {
+    scheduler.stop();
     dbCtx.close();
   });
 });

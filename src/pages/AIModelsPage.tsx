@@ -94,7 +94,7 @@ export function AIModelsPage() {
     fallbackUsed: boolean;
   } | null>(null);
 
-  const aiProviders = useMemo(() => providers.filter((p) => p.type !== 'youtube'), [providers]);
+  const aiProviders = providers;
   const cloudProviders = useMemo(
     () => aiProviders.filter((p) => !LOCAL_PROVIDER_IDS.has(p.id)),
     [aiProviders]

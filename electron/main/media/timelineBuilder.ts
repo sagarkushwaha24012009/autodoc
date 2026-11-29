@@ -94,8 +94,10 @@ export function buildDocumentaryTimeline(input: {
 }): { timeline: TimelineProject; updatedScenes: StoryboardScene[] } {
   const { project, script, voiceover, transcript, scenes, specialClips, settings } = input;
   const { width, height } = resolveDimensions(project.config.aspectRatio, project.config.outputQuality);
-  const fps = settings.videoEditing.fps || 30;
+  const fps = settings.videoEditing.fps || 24;
   const totalAudioDur = Math.max(voiceover.totalDurationSeconds, transcript.audioDurationSec || 1);
+  const minSceneSec = Math.max(2.0, settings.videoEditing.minSceneSec || 2.8);
+  const maxSceneSec = Math.max(minSceneSec + 0.5, settings.videoEditing.maxSceneSec || 4.5);
 
   const sfxLib = ensureBuiltinSfxLibrary(path.join(project.rootPath, 'sound_effects'));
   const musicDir = path.join(project.rootPath, 'music');
@@ -112,7 +114,8 @@ export function buildDocumentaryTimeline(input: {
     const sc = sortedScenes[i];
     const nextStart = i + 1 < sortedScenes.length ? sortedScenes[i + 1].startSec : totalAudioDur;
     const startSec = i === 0 ? 0 : sc.startSec;
-    const endSec = i === sortedScenes.length - 1 ? totalAudioDur : Math.max(startSec + 1.0, nextStart);
+    const desiredEnd = i === sortedScenes.length - 1 ? totalAudioDur : Math.max(startSec + minSceneSec * 0.75, nextStart);
+    const endSec = i === sortedScenes.length - 1 ? totalAudioDur : Math.min(totalAudioDur, Math.min(startSec + maxSceneSec + 1.2, desiredEnd));
     const durationSec = Math.max(0.5, endSec - startSec);
 
     const camPool = EMOTION_CAMERA_MAP[sc.emotion] ?? CAMERA_MOVEMENTS;
@@ -161,7 +164,7 @@ export function buildDocumentaryTimeline(input: {
       cameraMovement: chosenCam,
       transition: chosenTrans,
       motionGraphic: settings.videoEditing.enableMotionGraphics ? sc.motionGraphic : 'None',
-      motionGraphicText: sc.motionGraphicText,
+      motionGraphicText: sc.motionGraphicText || sc.onScreenText,
       emotion: sc.emotion,
       redCross: sc.negationConcept,
       statusLabel: updated.qcLabel,

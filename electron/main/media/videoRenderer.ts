@@ -236,7 +236,7 @@ export async function renderDocumentaryVideo(options: {
     onProgress?.(62, 'Applying transitions across timeline chunks...', null);
     const chunkFiles: string[] = [];
     const CHUNK_SIZE = 10;
-    const xfadeDur = 0.25;
+    const xfadeDur = 0.18;
 
     for (let startIdx = 0; startIdx < clipSegmentPaths.length; startIdx += CHUNK_SIZE) {
       if (signal?.aborted) throw new Error('Render cancelled by user.');

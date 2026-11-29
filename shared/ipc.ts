@@ -2,6 +2,7 @@ import type {
   AppSettings,
   AssetRecord,
   CharacterReference,
+  DailySchedulerStatus,
   DashboardSummary,
   FallbackEventRecord,
   ImageBatchRecord,
@@ -132,14 +133,6 @@ export interface AutoDocApi {
     probeVoices: () => Promise<{ voices: string[]; enzoSupported: boolean; note: string }>;
     previewVoice: (voice: string, stylePrompt: string, sampleText: string) => Promise<{ filePath: string; voiceUsed: string }>;
   };
-  youtube: {
-    saveOAuthClient: (clientId: string, clientSecret: string) => Promise<void>;
-    connect: () => Promise<{ connected: boolean; channelTitle?: string; channelId?: string; error?: string }>;
-    disconnect: () => Promise<void>;
-    getConnectionStatus: () => Promise<{ connected: boolean; channelTitle?: string; channelId?: string; hasClientConfig: boolean }>;
-    approvePublicUpload: (projectId: string, approved: boolean) => Promise<YouTubeUploadRecord>;
-    upload: (projectId: string, privacyOverride?: 'private' | 'unlisted' | 'public') => Promise<YouTubeUploadRecord>;
-  };
   publishing: {
     getUplikaStatus: () => Promise<UplikaConnectionSummary>;
     saveUplikaKey: (apiKey: string) => Promise<UplikaConnectionSummary>;
@@ -185,6 +178,10 @@ export interface AutoDocApi {
     retryJob: (jobId: string) => Promise<PublishingJobRecord>;
     cancelJob: (jobId: string) => Promise<PublishingJobRecord>;
     refreshJobStatus: (jobId: string) => Promise<PublishingJobRecord>;
+    approveJob: (jobId: string, approved: boolean) => Promise<PublishingJobRecord>;
+    getSchedulerStatus: () => Promise<DailySchedulerStatus>;
+    queueForDailySlot: (projectId: string, preferredDate?: string) => Promise<PublishingJobRecord>;
+    runSchedulerTick: () => Promise<{ triggeredCount: number; status: DailySchedulerStatus }>;
   };
   models: {
     listProviders: () => Promise<ProviderConfig[]>;

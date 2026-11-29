@@ -274,6 +274,8 @@ export interface StoryboardScene {
   transition: TransitionType;
   motionGraphic: MotionGraphicType;
   motionGraphicText?: string;
+  onScreenText?: string;
+  durationHintSec?: number;
   soundEffect?: string;
   modelUsed?: string;
   errorMessage?: string;
@@ -618,8 +620,7 @@ export type ProviderType =
   | 'llamacpp'
   | 'whisper_local'
   | 'piper_local'
-  | 'sd_local'
-  | 'youtube';
+  | 'sd_local';
 
 export interface ModelDefinition {
   id: string;
@@ -851,12 +852,6 @@ export interface AppSettings {
     ffmpegPath: string;
     ffprobePath: string;
   };
-  youtube: {
-    defaultPrivacy: 'private' | 'unlisted' | 'public';
-    requireApprovalBeforePublic: boolean;
-    channelUrl: string;
-    oauthClientIdConfigured: boolean;
-  };
   publishing: {
     defaultProvider: PublishingProviderId;
     uplikaEnabled: boolean;
@@ -865,6 +860,11 @@ export interface AppSettings {
     defaultPrivacy: 'private' | 'unlisted' | 'public';
     requireConfirmBeforePublic: boolean;
     markAiGeneratedDefault: boolean;
+    dailyScheduleEnabled: boolean;
+    dailyScheduleTime: string;
+    dailyScheduleTimezone: string;
+    autoQueueCompletedProjects: boolean;
+    lastScheduledDate: string | null;
   };
   automation: {
     autoContinueBatches: boolean;
@@ -883,7 +883,29 @@ export interface AppSettings {
   };
 }
 
-export type PublishingProviderId = 'uplika' | 'youtube_direct';
+export type PublishingProviderId = 'uplika';
+
+export interface DailyScheduleLogEntry {
+  dateKey: string;
+  projectId: string;
+  jobId: string;
+  statusCode: number | null;
+  outcome: 'scheduled' | 'published' | 'skipped_duplicate' | 'error';
+  message: string;
+  triggeredAt: string;
+}
+
+export interface DailySchedulerStatus {
+  enabled: boolean;
+  cronExpression: string;
+  targetTime: string;
+  timeZone: string;
+  nextRunIso: string;
+  nextSlotDate: string;
+  lastDispatchedDate: string | null;
+  queuedJobIds: string[];
+  recentRuns: DailyScheduleLogEntry[];
+}
 
 export type PublishingJobStatus =
   | 'draft'

@@ -217,6 +217,63 @@ export class PublishingService {
     return job;
   }
 
+  public approveJob(jobId: string, approved: boolean): PublishingJobRecord {
+    const job = this.repo.getPublishingJob(jobId);
+    if (!job) throw new Error('Publishing job not found.');
+    const updated = this.repo.upsertPublishingJob({
+      ...job,
+      publicApproved: approved,
+      status:
+        job.status === 'awaiting_confirmation' || job.status === 'ready'
+          ? approved
+            ? 'ready'
+            : 'awaiting_confirmation'
+          : job.status,
+      stageLabel: approved
+        ? job.scheduledAt
+          ? `Approved · Queued for Uplika schedule (${job.scheduledAt})`
+          : 'Approved for Uplika publish'
+        : 'Waiting for explicit publishing approval',
+      updatedAt: new Date().toISOString(),
+    });
+    this.emit(updated);
+    return updated;
+  }
+
+  public async dispatchExistingJob(jobId: string): Promise<PublishingJobRecord> {
+    const job = this.repo.getPublishingJob(jobId);
+    if (!job) throw new Error('Publishing job not found.');
+    if (job.status === 'published' && job.youtubeVideoId) return job;
+
+    const validation = validateYouTubePublishInput({
+      title: job.title,
+      description: job.description,
+      tags: job.tags,
+      privacyStatus: job.privacyStatus,
+      scheduledAt: job.scheduledAt,
+      scheduleMode: job.scheduleMode,
+      filePath: job.filePath,
+      thumbnailPath: job.thumbnailPath,
+    });
+    if (!validation.valid) {
+      throw new Error(validation.errors.join(' '));
+    }
+    if (job.privacyStatus === 'public' && !job.publicApproved) {
+      throw new Error('Public YouTube publishing requires explicit approval.');
+    }
+
+    const uploading = this.repo.upsertPublishingJob({
+      ...job,
+      status: 'uploading',
+      stageLabel: 'Uploading via Uplika...',
+      uploadProgress: 0,
+      updatedAt: new Date().toISOString(),
+    });
+    this.emit(uploading);
+    await this.executeJob(uploading.id);
+    return this.repo.getPublishingJob(uploading.id) ?? uploading;
+  }
+
   private async executeJob(jobId: string): Promise<void> {
     if (this.activeAbort.has(jobId)) return;
     const ctrl = new AbortController();
